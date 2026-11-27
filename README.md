@@ -137,6 +137,18 @@ Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram 
 
 <img width="1175" height="974" alt="sheets-sessions" src="https://github.com/user-attachments/assets/7b141957-4352-48c7-a481-ed69ff39c793" />
 
+## Importación y configuración en n8n
+
+1. En n8n, importa `TutorBot.json` desde **Import from File**.
+2. Configura una credencial **Telegram API** con el token del bot y asígnala a los nodos de Telegram.
+3. Configura **Google Sheets OAuth2**, conecta la cuenta con acceso a `TutorBot_DB` y selecciónala en los nodos de Google Sheets.
+4. Guarda y activa el flujo. Comprueba que las credenciales y la hoja estén disponibles antes de probar el bot.
+
+## Integrantes
+
+* Manuel Esteban Gonzalez Abril
+* Nelly Benítez
+
 
 
 
