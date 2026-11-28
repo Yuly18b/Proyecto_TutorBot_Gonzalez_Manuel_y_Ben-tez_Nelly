@@ -12,6 +12,12 @@ Sistema automatizado para la gestión y agendamiento de tutorías académicas me
   * `TUTORIAS`: `id_tutoria`, `id_estudiante`, `id_tutor`, `materia`, `fecha`, `hora`, `estado`.
   * `SESSIONS`: `telegram_user`, `pantalla_actual`, `paso_actual`, `datos_parciales`.
 
+## Acceso a la base de datos (`TutorBot_DB`)
+
+* **Enlace de la hoja de cálculo:** `[https://docs.google.com/spreadsheets/d/1qnV6B48Hc5-C8FhiSTTlaoi6_Ks5_G78KGjIIIu_wug/edit?usp=sharing]`
+* **Nivel de acceso configurado:** `Lector` (o `Editor` si se requiere colaboración/edición directa) por enlace o con acceso habilitado para revisión.
+* **Verificación:** Confirmar que las pestañas `TUTORES`, `DISPONIBILIDAD`, `TUTORIAS` y `SESSIONS` carguen sin solicitar permisos adicionales.
+
 ## Archivos del proyecto
 
 * `TutorBot.json`: Flujo completo exportado desde `n8n`.
