@@ -55,7 +55,7 @@ La hoja de cálculo **`TutorBot_DB`** está compuesta por cuatro pestañas:
 
 ## Acceso a la Base de Datos (`TutorBot_DB`)
 
-* **Enlace compartido de Google Sheets:** `https://docs.google.com/spreadsheets/d/1qnV6B48Hc5-C8FhiSTTlaoi6_Ks5_G78KGjIIIu_wug/edit?usp=sharing`
+* **Enlace compartido de Google Sheets:** https://docs.google.com/spreadsheets/d/1qnV6B48Hc5-C8FhiSTTlaoi6_Ks5_G78KGjIIIu_wug/edit?usp=sharing
 * **Permisos:** Compartido mediante enlace para consulta de estructura y registros.
 
 ---
@@ -127,18 +127,16 @@ Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram 
 
 
 4. Base de datos TutorBot_DB (TUTORES, DISPONIBILIDAD, TUTORIAS y SESSIONS)
+
    
+<img width="982" height="974" alt="sheets-tutores" src="https://github.com/user-attachments/assets/0db823d4-b7ca-4053-bb86-b322218305cb" />
 
-<img width="1920" height="1020" alt="sheets-tutores" src="https://github.com/user-attachments/assets/a5e27a70-8a1c-41a1-8103-5fe14a8eccab" />
+<img width="1077" height="984" alt="sheets-disponibilidad" src="https://github.com/user-attachments/assets/d65edc37-aef7-41a3-816b-bdbc257b63d9" />
 
+<img width="1207" height="964" alt="sheets-tutorias" src="https://github.com/user-attachments/assets/cef3a8b3-324b-4d0c-afa1-c7270302b98f" />
 
-<img width="1920" height="1020" alt="sheets-disponibilidad" src="https://github.com/user-attachments/assets/710aac9b-3b50-464e-90da-7ea89c845b22" />
+<img width="1175" height="974" alt="sheets-sessions" src="https://github.com/user-attachments/assets/7b141957-4352-48c7-a481-ed69ff39c793" />
 
-
-<img width="1920" height="1020" alt="sheets-tutorias" src="https://github.com/user-attachments/assets/91a44f8d-046a-4222-a405-5629d350859e" />
-
-
-<img width="1920" height="1020" alt="sheets-sessions" src="https://github.com/user-attachments/assets/7c633ee5-d955-4e8c-b68f-67555cac143e" />
 
 
 
