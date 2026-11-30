@@ -12,7 +12,7 @@
 ## Integrantes del Proyecto
 
 * **Nelly Yulied Benítez Martínez** (`@Yuly18b`)
-* **Manuel González**
+* **Manuel Esteban González Abril** 
 
 ---
 
@@ -144,10 +144,6 @@ Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram 
 3. Configura **Google Sheets OAuth2**, conecta la cuenta con acceso a `TutorBot_DB` y selecciónala en los nodos de Google Sheets.
 4. Guarda y activa el flujo. Comprueba que las credenciales y la hoja estén disponibles antes de probar el bot.
 
-## Integrantes
-
-* Manuel Esteban Gonzalez Abril
-* Nelly Benítez
 
 ## Arquitectura y flujo
 
