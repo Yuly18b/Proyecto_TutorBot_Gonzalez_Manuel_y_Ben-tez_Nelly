@@ -149,6 +149,142 @@ Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram 
 * Manuel Esteban Gonzalez Abril
 * Nelly Benítez
 
+## Arquitectura y flujo de datos
+
+El diagrama refleja las conexiones de `TutorBot.json`. En cada mensaje, n8n lee las cuatro pestañas, combina sus filas, procesa el estado del Wizard, persiste la sesión y responde al chat que inició la interacción.
+
+```mermaid
+flowchart TD
+    Estudiante[Estudiante] -->|mensaje| Telegram[Bot de Telegram]
+    Telegram --> Trigger[Telegram Trigger en n8n]
+
+    subgraph Sheets["Google Sheets: TutorBot_DB"]
+        T[TUTORES]
+        D[DISPONIBILIDAD]
+        S[SESSIONS]
+        R[TUTORIAS]
+    end
+
+    Trigger -->|lectura| T
+    Trigger -->|lectura| D
+    Trigger -->|lectura| S
+    Trigger -->|lectura| R
+    T --> Merge[Merge de resultados]
+    D --> Merge
+    S --> Merge
+    R --> Merge
+    Merge --> Wizard[Cerebro_Wizard]
+
+    Wizard -->|agrega o conserva estado| S
+    Wizard --> Valida{¿Hay cupo libre<br/>para materia y día?}
+    Valida -->|sí: muestra opciones| Estudiante
+    Valida -->|no| Sugerencias[Busca hasta tres fechas cercanas]
+    Sugerencias -->|responde con alternativas| Telegram
+    Estudiante -->|selecciona opción| Wizard
+    Wizard -->|reserva Asignada<br/>y cupo Ocupado| R
+    Wizard -->|actualiza disponibilidad| D
+    Wizard -->|código de cancelación| Cancelar[Valida código de tutoría]
+    Cancelar -->|estado Cancelada| R
+    Cancelar -->|libera cupo| D
+    Wizard -->|mensaje de respuesta| Telegram
+    Telegram --> Estudiante
+
+    Wizard -.->|no configurada en TutorBot.json| Tutor[Notificación automática al tutor]
+```
+
+> **Alcance del flujo exportado:** las respuestas de Telegram se envían al estudiante. El nodo `TutorBot.json` no implementa una notificación automática al tutor; el recuadro discontinuo señala una integración pendiente, no una función activa.
+
+## Diccionario de datos de `TutorBot_DB`
+
+Los tipos son convenciones de uso del workflow; Google Sheets no impone por sí mismo estas restricciones. Los nombres de pestaña se muestran tal como aparecen en el JSON.
+
+### `TUTORES`
+
+| Columna | Tipo / valores | Restricciones y función |
+| :--- | :--- | :--- |
+| `id_tutor` | Texto | Identifica al tutor y permite relacionarlo con disponibilidad y tutorías. |
+| `nombre` | Texto | Nombre presentado en las opciones de reserva. |
+| `especialidad_materias` | Texto | Materia(s) usadas para emparejar tutores con la solicitud. |
+| `estado` | `Activo` / `Inactivo` | El flujo considera elegibles los tutores con estado `Activo` o vacío. |
+
+### `DISPONIBILIDAD`
+
+| Columna | Tipo / valores | Restricciones y función |
+| :--- | :--- | :--- |
+| `id_dispo` | Texto | Identifica la fila de disponibilidad que se actualiza al reservar o cancelar. |
+| `id_tutor` | Texto | Relación lógica con `TUTORES.id_tutor`. |
+| `dia_semana` | Texto | Día en español; se compara con el día de la fecha elegida. |
+| `hora_inicio` | Texto, preferible `HH:mm` | Inicio del horario que se ofrece. |
+| `hora_fin` | Texto, preferible `HH:mm` | Fin del horario mostrado al estudiante. |
+| `estado` | `Libre` / `Ocupado` | Los cupos ocupados se excluyen y el seleccionado se marca ocupado. El mapeo de actualización del JSON usa `estado ` con un espacio final: verifica que el encabezado real coincida. |
+
+### `TUTORIAS`
+
+| Columna | Tipo / valores | Restricciones y función |
+| :--- | :--- | :--- |
+| `id_tutoria` | Texto, `TUT-` + sufijo numérico | Código generado al reservar; el sufijo toma cinco dígitos de `Date.now()` y no garantiza unicidad. |
+| `id_estudiante` | Texto (ID de Telegram) | Identifica al estudiante que reservó. |
+| `id_tutor` | Texto | Identifica al tutor seleccionado. |
+| `materia` | Texto | Materia solicitada en el Wizard. |
+| `fecha` | Texto `AAAA-MM-DD` | Fecha validada por el flujo. |
+| `hora` | Texto, preferible `HH:mm` | Hora de inicio guardada al crear la tutoría. |
+| `estado` | `Asignada` / `Cancelada` | Son los estados que escribe el JSON. `Solicitada`, `Confirmada` y `Finalizada` no se generan en el workflow actual. |
+
+### `SESSIONS`
+
+| Columna | Tipo / valores | Restricciones y función |
+| :--- | :--- | :--- |
+| `telegram_user` | Texto (ID de Telegram) | Clave de búsqueda de la sesión del usuario. |
+| `pantalla_actual` | Texto; actualmente `SOLICITAR_TUTORIA` | Pantalla lógica del Wizard. |
+| `paso_actual` | Texto | Estado conversacional: `ELEGIR_MATERIA`, `PEDIR_FECHA`, `CONFIRMAR_OPCION`, `CANCELAR_TUTORIA` o `CERRADA`. |
+| `datos_parciales` | Texto con JSON | Conserva materia, fecha, opciones, sugerencias y marca de actividad entre mensajes. |
+
+Para el detalle de transiciones, filtros y limitaciones, consulta [`docs/ESPECIFICACION_TECNICA.md`](docs/ESPECIFICACION_TECNICA.md).
+
+## Despliegue y configuración en n8n
+
+1. **Prepara Google Sheets.** Usa la hoja `TutorBot_DB` con las pestañas y encabezados documentados arriba. El ID de hoja referenciado actualmente por el JSON es `1qnV6B48Hc5-C8FhiSTTlaoi6_Ks5_G78KGjIIIu_wug`. Si haces una copia, selecciona el nuevo documento en cada nodo de Google Sheets.
+2. **Importa el workflow.** En n8n, crea o abre un workflow y selecciona **Import from File** para cargar `TutorBot.json`.
+3. **Configura Telegram.** Crea una credencial **Telegram Bot API** con el token del bot obtenido mediante `@BotFather`. Asígnala a `Telegram Trigger` y `Send a text message`.
+4. **Configura Google Sheets.** Crea la credencial **Google Sheets OAuth2**, autoriza una cuenta con acceso a la hoja y selecciónala en todos los nodos de Google Sheets. Revisa el ID del documento, las cuatro pestañas y los encabezados, en particular `estado` en `DISPONIBILIDAD`.
+5. **Habilita la recepción de mensajes.** Guarda y activa el workflow. `Telegram Trigger` escucha actualizaciones `message`; n8n administra el registro del trigger (webhook en una instancia accesible desde internet). Para una instancia autohospedada, configura su URL pública HTTPS según la guía de n8n. El JSON no contiene un nodo de polling independiente.
+6. **Prueba antes de operar.** Envía `/start`, solicita una materia y una fecha disponible, y revisa las ejecuciones en n8n y las filas generadas en Sheets. No compartas el token del bot ni credenciales OAuth.
+
+## Matriz de pruebas QA
+
+Los resultados esperados siguientes se derivan de la inspección estática de `TutorBot.json`; son criterios para una prueba funcional, no evidencia de ejecuciones end-to-end en una instancia n8n con credenciales reales. Cada mensaje procesado agrega una fila de sesión.
+
+| Caso | Entrada / precondición | Comportamiento esperado en n8n | Resultado esperado en `TutorBot_DB` |
+| :--- | :--- | :--- | :--- |
+| Inicio / registro inicial | Usuario nuevo envía `/start` o `hola`. | `Telegram Trigger` inicia el flujo; `Cerebro_Wizard` muestra materias y opciones de salir/cancelar. | Nueva fila en `SESSIONS` con `paso_actual=ELEGIR_MATERIA`; sin nueva tutoría ni cambio de disponibilidad. |
+| Solicitud exitosa | Elegir materia, enviar fecha válida con una opción libre y responder con su número. | El Wizard presenta cupos y confirma la selección; el flujo responde con el código de tutoría. | Fila en `TUTORIAS` con `estado=Asignada` y fila correspondiente de `DISPONIBILIDAD` marcada `Ocupado`; nueva fila de sesión. |
+| Fecha inválida | En `PEDIR_FECHA`, enviar una fecha imposible, por ejemplo `2026-02-30`. | `esFechaValida` la rechaza y pide el formato `AAAA-MM-DD`. | Sin nueva tutoría ni cambio de cupo; nueva sesión que permanece en `PEDIR_FECHA`. |
+| Cupo ocupado / doble reserva secuencial | Solicitar una fecha cuyo cupo ya aparece como `Ocupado`. | El cupo no debe aparecer en las opciones; si no hay otros, se buscan fechas cercanas. | No se agrega tutoría para ese cupo y no se modifica su estado. **Límite:** dos confirmaciones simultáneas pueden usar opciones leídas antes de que se marque `Ocupado`; el flujo no bloquea ni revalida atómicamente. |
+| Consulta de estado | Enviar una consulta como `estado TUT-12345`. | No existe una ruta de consulta por código; el flujo presenta el menú general en vez de devolver el estado. | No se actualiza `TUTORIAS` ni `DISPONIBILIDAD`; se agrega la fila de sesión del mensaje. |
+| Cancelación válida | Elegir cancelar y enviar un código existente. | `Cerebro_Wizard` localiza el código, confirma la cancelación y el nodo IF permite actualizar las hojas. | `TUTORIAS.estado=Cancelada`; intenta dejar `DISPONIBILIDAD.estado=Libre`; nueva sesión. |
+| Cancelación no encontrada | Elegir cancelar y enviar un código que no existe. | Informa que no encontró la tutoría y vuelve al menú. | Sin cambios en `TUTORIAS` ni `DISPONIBILIDAD`; nueva sesión. |
+
+> Antes de marcar estos casos como **validados**, ejecútalos en una instancia de pruebas con credenciales y una copia de `TutorBot_DB`, y guarda evidencia de las ejecuciones y resultados.
+
+## Solución de problemas
+
+| Síntoma | Causa probable | Acción recomendada |
+| :--- | :--- | :--- |
+| Error de Telegram o Google Sheets al ejecutar | Token incorrecto, OAuth2 vencido o credencial no asignada a todos los nodos. | Renueva o vuelve a autorizar la credencial en n8n, revisa el acceso a la hoja y prueba cada nodo afectado. No pegues secretos en el repositorio. |
+| El bot rechaza la fecha | El Wizard requiere una fecha real con formato exacto `AAAA-MM-DD`; por ejemplo, `2026-11-30`. | Verifica ceros iniciales, guiones y que el día exista en el calendario. |
+| Conversación parece quedar en un paso anterior | La última fila de `SESSIONS` para el `telegram_user` puede contener un paso o JSON parcial antiguo. | Revisa la fila más reciente y su `datos_parciales`. La sesión activa expira tras 15 minutos de inactividad al llegar un nuevo mensaje. Para reiniciarla, envía `/start`; si persiste, corrige de forma controlada el último estado a `ELEGIR_MATERIA` y `datos_parciales` a `{}`. |
+| Reserva creada pero el cupo no cambia a `Ocupado` | Encabezado de Sheets no coincide con la columna `estado ` configurada en `Actualizar_DISPONIBILIDAD`. | Verifica el espacio final en el mapeo del nodo y el encabezado real. Ajusta el nombre del campo para que coincidan exactamente y vuelve a probar en una copia. |
+| El tutor no recibe aviso | El workflow exportado no tiene notificación al tutor; solo responde al chat del estudiante. | Es una función pendiente: configura un destino de tutor y un nodo explícito de notificación antes de anunciarla como disponible. |
+
+## Equipo, autores y aportes
+
+Esta distribución describe los entregables visibles en el repositorio y no atribuye a una persona trabajo que no esté respaldado por esos artefactos.
+
+| Integrante | Módulos, flujos y entregables |
+| :--- | :--- |
+| **Nelly Yulied Benítez Martínez** (`@Yuly18b`) | Flujo principal exportado en `TutorBot.json`: integración Telegram, lógica conversacional del `Cerebro_Wizard`, lectura/escritura de Google Sheets para tutorías, disponibilidad y sesiones. También incorporó la documentación original del proyecto y sus evidencias visuales. |
+| **Manuel Esteban Gonzalez Abril** | Documentación de instalación/configuración y esta ampliación técnica: especificación de estados y validaciones, diccionario de datos, arquitectura y diseño de escenarios QA. La matriz QA es una guía de pruebas derivada del JSON; no afirma que las pruebas end-to-end hayan sido ejecutadas. |
+
 
 
 
