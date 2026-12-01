@@ -64,3 +64,35 @@ Sheets no fuerza estos tipos; son los formatos que espera el workflow.
 3. Al cancelar, comprueba que el código pertenece al estudiante que lo envió.
 4. Si necesitas una consulta de estado, agrégala como una opción distinta de cancelar.
 5. Si el tutor debe recibir avisos, agrega el nodo y configura su medio de contacto.
+
+## 6. Inicio de Telegram y vínculo desde el portal
+
+El código de `Cerebro_Wizard` distingue `/start` de `/start <ID_TUTORIA>`. El comando sin argumento conserva el menú. El comando con ID acepta únicamente entre 1 y 64 caracteres alfanuméricos, `-` o `_`, busca una coincidencia sin distinguir mayúsculas en `TUTORIAS`, responde con los datos de esa fila y escribe el ID consultado en `SESSIONS.datos_parciales`. Un ID inexistente produce un mensaje claro y no modifica tutorías ni disponibilidad.
+
+El enlace generado es `https://t.me/micochinabot?start=TUT-12345`. El workflow `TutorBot_Web.json` puede crear filas en `TUTORIAS`; los enlaces creados tras una reserva web apuntan al ID real que se acaba de guardar.
+
+## 7. Configuración de n8n en este repositorio
+
+El canvas del workflow agrupa visualmente la entrada y lecturas, la combinación y lógica del Wizard, la sesión y respuesta, y las ramas de reserva/cancelación mediante notas adhesivas. Las posiciones y notas no cambian las conexiones.
+
+El export `TutorBot.json` incluye IDs/nombres de referencia para credenciales de Telegram y Google Sheets, pero no contiene los tokens. Después de importarlo, asigna las credenciales creadas en tu instancia. Las hojas se seleccionan por el documento `TutorBot_DB`; el export conserva los nombres de pestaña en caché y sus `gid`. Ejecuta `Leer_TUTORES` y confirma que entrega filas antes de activar el flujo.
+
+La columna de actualización de disponibilidad se llama `estado ` en el mapeo exportado, con un espacio al final. Verifica si el encabezado real en `DISPONIBILIDAD` coincide exactamente antes de ejecutar una reserva o cancelación; no cambies la hoja de datos de producción para compensar el nombre sin confirmar cuál es el correcto.
+
+El contenedor local se gestiona desde `docker-compose.yml`, con `WEBHOOK_URL` HTTPS en `.env` (mapeada por Compose a `N8N_WEBHOOK_URL` en n8n) y el volumen externo `n8n_data`. El servicio `web` se publica solo en `127.0.0.1:8080` y llama al webhook web usando la red Docker privada.
+
+## 8. API web y reservas
+
+El workflow adicional `TutorBot_Web.json` expone un webhook `POST /webhook/tutorbot-web` con **Header Auth**. El servicio web agrega el encabezado `X-TutorBot-API-Token` desde `N8N_WEBHOOK_AUTH_TOKEN`; el secreto no se incluye en `web/` ni en el JSON del workflow. Crea la credencial Header Auth en n8n y asigna esa credencial al nodo `Webhook Web`.
+
+El webhook lee `TUTORES`, `DISPONIBILIDAD` y `TUTORIAS` para responder el catálogo, calcular franjas, buscar IDs y verificar de nuevo una reserva. Los modos web son:
+
+- **Pendiente:** agrega una fila `Solicitada` a `TUTORIAS`, sin tutor asignado. La hora preferida es opcional; si no se elige, guarda `Por definir`.
+- **Confirmación inmediata:** vuelve a comprobar fecha, tutor, estado de disponibilidad y cruces con tutorías existentes; agrega una fila `Asignada` con el tutor y la hora elegidos.
+- **Continuar por Telegram:** abre `@micochinabot` sin crear otra fila. El botón después de una reserva abre el bot con `?start=<ID_TUTORIA>`.
+
+Ambos modos de escritura notifican `TELEGRAM_ADMIN_CHAT_ID` mediante la credencial Telegram de n8n. Si la fila se guardó pero la notificación falla, la respuesta API conserva el éxito de la reserva e indica que el aviso no se envió.
+
+El workflow web no actualiza la fila de `DISPONIBILIDAD`: esa hoja representa bloques semanales y marcar todo el bloque como ocupado podría eliminar futuras horas válidas. Las tutorías existentes se usan para calcular cruces en la fecha específica. Google Sheets no proporciona bloqueo transaccional en esta implementación; las revalidaciones reducen conflictos pero no eliminan la carrera entre solicitudes simultáneas. Para operación de alto volumen se requiere persistencia transaccional.
+
+El sitio pide nombre, correo, usuario de Telegram y notas opcionales para enviar el aviso administrativo. En `TUTORIAS`, el campo `id_estudiante` guarda el usuario de Telegram; correo, nombre y notas no se escriben en columnas que no existen. Protege las ejecuciones y políticas de retención de n8n porque contienen los datos del webhook.

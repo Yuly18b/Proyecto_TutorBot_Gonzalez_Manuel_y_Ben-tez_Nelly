@@ -1,6 +1,6 @@
 # TutorBot — Sistema Automatizado de Asesorías Académicas
 
-![Estado](https://img.shields.io/badge/Estado-Completado-brightgreen)
+![Estado](https://img.shields.io/badge/Estado-Demo%20local-blue)
 ![Orquestación](https://img.shields.io/badge/Orquestación-n8n-orange)
 ![Interfaz](https://img.shields.io/badge/Interfaz-Telegram%20Bot-blue)
 ![Base de Datos](https://img.shields.io/badge/Base%20de%20Datos-Google%20Sheets-success)
@@ -13,6 +13,62 @@
 
 * **Nelly Yulied Benítez Martínez** (`@Yuly18b`)
 * **Manuel Esteban González Abril** 
+
+## Ejecución local en Windows con Docker
+
+n8n se ejecuta en el contenedor `tutorbot-n8n`; no requiere instalación nativa en Windows. El volumen externo `n8n_data` conserva workflows, credenciales y configuración al recrear el contenedor.
+
+1. Instala y abre Docker Desktop. Desde PowerShell, clona el repositorio y prepara el archivo de entorno:
+
+   ```powershell
+   git clone https://github.com/Yuly18b/Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly.git
+   Set-Location Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+2. Inicia un túnel HTTPS hacia el puerto local 5678, por ejemplo, en otra ventana de PowerShell:
+
+   ```powershell
+   npx localtunnel --port 5678
+   ```
+
+   Copia la URL HTTPS que entrega el túnel en `WEBHOOK_URL` dentro de `.env`. Compose la pasa a n8n como `N8N_WEBHOOK_URL`. El túnel debe permanecer abierto mientras Telegram se comunica con n8n. Si cambia la URL, actualiza `.env`, recrea el servicio y verifica el webhook de Telegram.
+
+3. Conserva el volumen existente y levanta los servicios:
+
+   ```powershell
+   docker volume inspect n8n_data
+   if ($LASTEXITCODE -ne 0) { docker volume create n8n_data }
+   docker compose config --quiet
+   docker compose up -d --build
+   docker compose ps
+   docker compose logs --tail 100 n8n web
+   ```
+
+   Abre `http://localhost:5678` para n8n y `http://localhost:8080` para la web. El túnel también hace accesible el editor de n8n: configura su acceso y no compartas la URL. Compose exige un volumen externo llamado exactamente `n8n_data`; no lo elimina al bajar el servicio. No uses `docker compose down -v` si quieres conservar datos.
+
+   Si ya existe un contenedor `tutorbot-n8n` creado con `docker run`, Compose no puede adoptarlo por el nombre. Antes de migrar, confirma con `docker inspect tutorbot-n8n` que su montaje sea `n8n_data:/home/node/.n8n` y respalda la instancia. Solo entonces detén y elimina el contenedor (sin `-v`) para liberar el nombre; el volumen debe permanecer intacto. No ejecutes estos pasos si el montaje no coincide.
+
+   ```powershell
+   docker inspect tutorbot-n8n --format "{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}"
+   # Solo después de comprobar el montaje y respaldar:
+   docker stop tutorbot-n8n
+   docker rm tutorbot-n8n
+   ```
+
+4. El puerto web se publica solo en `127.0.0.1`; el backend llama al webhook de n8n por la red interna de Compose. No se expone el token de autenticación al navegador.
+
+5. Configura la API web antes de hacer reservas:
+
+   - En `.env`, establece `N8N_WEBHOOK_AUTH_TOKEN` con un valor aleatorio de al menos 32 caracteres y `TELEGRAM_ADMIN_CHAT_ID` con el ID numérico del chat que recibirá avisos.
+   - En n8n, crea una credencial **Header Auth** con nombre de encabezado `X-TutorBot-API-Token` y el mismo valor del `.env`.
+   - Importa `TutorBot_Web.json`, asigna la credencial Header Auth al nodo `Webhook Web`, y verifica las credenciales ya existentes de Google Sheets y Telegram.
+   - Activa el workflow. Las solicitudes web se registran en `TUTORIAS` y las notificaciones se envían a `TELEGRAM_ADMIN_CHAT_ID`.
+
+   No incluyas valores reales en el repositorio ni los pegues en capturas, conversaciones o logs.
+
+El `.env` local está excluido de Git. No reemplaces ni subas ese archivo; comparte solo `.env.example` sin valores reales.
 
 ---
 
@@ -29,7 +85,7 @@ El sistema está organizado en componentes claros que separan la interacción co
 3. **Base de Datos (`TutorBot_DB` en Google Sheets):**
    * Almacena los datos operativos y el historial de sesiones y reservas en cuatro pestañas estructuradas.
 4. **Interfaz Web Complementaria:**
-   * Prototipo visual de portal y coordinación como apoyo complementario al flujo principal automatizado en Telegram + `n8n` + Google Sheets.
+   * Consulta catálogo/disponibilidad y registra tutorías mediante `TutorBot_Web.json`; el panel de coordinación y sus métricas siguen siendo datos de demostración.
 
 ---
 
@@ -64,30 +120,70 @@ La hoja de cálculo **`TutorBot_DB`** está compuesta por cuatro pestañas:
 
 ```text
 Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly/
-├── TutorBot.json      # Exportación del flujo completo en n8n
-└── README.md          # Documentación, instrucciones y evidencias del funcionamiento
-
+├── .env.example                  # Plantilla sin secretos
+├── .gitignore                    # Excluye entorno local y datos
+├── .dockerignore                 # Excluye secretos del contexto de build
+├── docker-compose.yml            # n8n en Docker y volumen externo n8n_data
+├── TutorBot.json                 # Workflow conversacional de Telegram
+├── TutorBot_Web.json             # API web para catálogo, disponibilidad y reservas
+├── docs/ESPECIFICACION_TECNICA.md
+├── web/                          # Portal web y backend local en Docker
+└── README.md
 ```
 
 ## Instrucciones de Despliegue y Uso
 
-1. Clonar o descargar el repositorio:
+Con n8n disponible en `http://localhost:5678`, importa `TutorBot.json` desde el menú **Workflows → Import from File**. El export contiene referencias a credenciales, no tokens; selecciona tus propias credenciales de Telegram y Google Sheets en los nodos que las solicitan.
 
-git clone https://github.com/Yuly18b/Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly.git
+Antes de activar `TutorBot.json`:
 
-2. Importar el flujo en n8n:
+1. Confirma que `Telegram Trigger` y `Send a text message` usan la credencial del bot **@micochinabot**.
+2. En `Leer_TUTORES`, selecciona el documento `TutorBot_DB`, la hoja `TUTORES` y la operación **Get Row(s)**; ejecuta el nodo y confirma que devuelve filas. Repite la comprobación para `DISPONIBILIDAD`, `SESSIONS` y `TUTORIAS`.
+3. Comprueba los encabezados de las cuatro hojas. El mapeo de `Actualizar_DISPONIBILIDAD` contiene actualmente el nombre de columna `estado ` con un espacio final; compáralo con el encabezado real antes de probar escrituras.
+4. Activa el workflow y envía `/start` al bot. Revisa la ejecución del trigger, las lecturas de Sheets, el mensaje de respuesta y la fila añadida a `SESSIONS`. Prueba reservas/cancelaciones solo con una copia de los datos, ya que el flujo escribe en Sheets.
 
-Abre tu instancia de n8n, crea un nuevo workflow, entra al menú (...) ➔ Import from File y selecciona TutorBot.json.
+El enlace `https://t.me/micochinabot?start=TUT-12345` envía `/start TUT-12345`. El workflow busca ese ID en `TUTORIAS`, responde con sus datos y almacena el ID consultado dentro de `SESSIONS.datos_parciales`. Si no existe en la hoja, informa que no lo encontró. `/start` sin argumento conserva el menú habitual. En **Seguimiento**, la web consulta un ID existente antes de generar el deep link. Después de una solicitud web, el botón de Telegram usa el ID que n8n acaba de guardar.
 
-3. Configurar credenciales:
+`TutorBot.json` conserva el flujo conversacional de Telegram. El portal usa el workflow adicional `TutorBot_Web.json`: consulta `TUTORES`, `DISPONIBILIDAD` y `TUTORIAS`, registra solicitudes/reservas en `TUTORIAS`, y avisa al chat administrativo por Telegram. Las solicitudes confirmadas se vuelven a validar contra disponibilidad y tutorías antes de escribir.
 
-Telegram API: Conecta el token del bot generado en @BotFather en los nodos de Telegram.
+La hoja `DISPONIBILIDAD` contiene bloques semanales, no una fila por fecha. Por esa razón, el workflow web no cambia el estado de todo el bloque al reservar una hora: calcula la ocupación para la fecha elegida a partir de las tutorías vigentes. La escritura a Google Sheets no es una transacción con bloqueo; si se atienden reservas concurrentes de alto volumen, migra la disponibilidad a un sistema con restricciones atómicas.
 
-Google Sheets: Conecta tu cuenta de Google y selecciona la hoja TutorBot_DB en los nodos correspondientes.
+El panel **Coordinación** y sus métricas de ejemplo siguen siendo demostrativos. El formulario público, el catálogo, la consulta de tutorías y el generador de deep links sí se conectan con los datos actuales por el backend local. El flujo web no escribe en `SESSIONS`; al abrir el enlace con `?start=<ID_TUTORIA>`, continúa la interacción en el bot y el workflow de Telegram procesa ese ID.
 
-4. Activar y probar:
+### Diagnóstico de Telegram y túnel
 
-Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram para probar solicitudes, sugerencias de fecha, cierre (salir) y cancelaciones.
+```powershell
+docker ps -a --filter name=tutorbot-n8n
+docker compose config --quiet
+docker logs --tail 100 tutorbot-n8n
+```
+
+`N8N_CORS_ALLOW_ORIGIN` no registra el webhook de Telegram ni se usa para la comunicación web→n8n (esta pasa por la red Docker privada). Para el bot, `WEBHOOK_URL` debe ser la URL HTTPS pública vigente del túnel; Compose la pasa a n8n como `N8N_WEBHOOK_URL`. El workflow de Telegram debe estar activo. Si cambia la URL, actualiza `.env`, recrea el contenedor sin borrar `n8n_data`, y desactiva/activa el workflow en n8n. Verifica además que las credenciales de los nodos Telegram usen el token vigente de `@micochinabot`; no lo pegues en logs o Git.
+
+Para comprobar la web:
+
+```powershell
+docker compose ps
+docker compose logs --tail 100 web n8n
+Invoke-RestMethod http://localhost:8080/healthz
+```
+
+Prueba el catálogo, una solicitud pendiente, una reserva con franja y un deep link generado desde un ID real de `TUTORIAS`. Confirma la fila añadida en Sheets y el mensaje en el chat administrativo. Si el aviso falla, la web indica que la tutoría sí se guardó y n8n deja el error en la ejecución.
+
+### Git después de validar los cambios
+
+Revisa y prepara solo los archivos del proyecto. No incluyas `.env`, tokens ni exportaciones locales:
+
+```powershell
+git status --short
+git diff --check
+git add .dockerignore .gitignore .env.example docker-compose.yml README.md docs/ESPECIFICACION_TECNICA.md TutorBot.json TutorBot_Web.json web
+git diff --cached --check
+git commit -m "feat: connect TutorBot web reservations"
+git push origin HEAD
+```
+
+Estos comandos son una guía para ejecutar cuando la configuración local y las pruebas con credenciales estén listas. Usa la rama de trabajo existente si ya está creada; no abras una rama duplicada para los mismos cambios.
 
 
 ## Capturas del Flujo y Evidencias
@@ -137,12 +233,23 @@ Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram 
 
 <img width="1175" height="974" alt="sheets-sessions" src="https://github.com/user-attachments/assets/7b141957-4352-48c7-a481-ed69ff39c793" />
 
-## Importación y configuración en n8n
+## Importación del workflow de Telegram
 
 1. En n8n, importa `TutorBot.json` desde **Import from File**.
 2. Configura una credencial **Telegram API** con el token del bot y asígnala a los nodos de Telegram.
 3. Configura **Google Sheets OAuth2**, conecta la cuenta con acceso a `TutorBot_DB` y selecciónala en los nodos de Google Sheets.
 4. Guarda y activa el flujo. Comprueba que las credenciales y la hoja estén disponibles antes de probar el bot.
+
+## Configuración del workflow web
+
+1. Crea una credencial **Header Auth** con encabezado `X-TutorBot-API-Token` y el mismo valor local de `N8N_WEBHOOK_AUTH_TOKEN`.
+2. Importa `TutorBot_Web.json` y asígnale esa credencial a `Webhook Web`.
+3. Asigna credenciales de Google Sheets y Telegram. Comprueba el acceso a `TutorBot_DB` y al bot `@micochinabot`.
+4. Pon el ID numérico del chat administrativo en `TELEGRAM_ADMIN_CHAT_ID` del `.env`. El administrador debe haber iniciado el bot por privado; para un grupo, añade el bot y configura el ID del grupo.
+5. Activa el workflow. El servicio web lo llama internamente por Compose en `/webhook/tutorbot-web`; no publiques el puerto web ni el token.
+6. Prueba catálogo, solicitud pendiente, confirmación, búsqueda de ID y deep link `?start=<ID_TUTORIA>`. Revisa la fila en `TUTORIAS`, la notificación administrativa y la ejecución en n8n.
+
+Las confirmaciones web se vuelven a validar antes de escribirse, pero Sheets no ofrece bloqueo transaccional; evita reservas simultáneas de producción.
 
 
 ## Arquitectura y flujo
@@ -186,9 +293,14 @@ flowchart TD
     Telegram --> Estudiante
 
     Wizard -.->|todavía no está configurada| Tutor[Notificación al tutor]
+    Portal[Portal web local] --> Backend[Backend Docker]
+    Backend -->|Header Auth| Webhook[Webhook Web en n8n]
+    Webhook -->|consulta disponibilidad| SheetsWeb[Google Sheets]
+    Webhook -->|escribe TUTORIAS| SheetsWeb
+    Webhook -->|avisa al administrador| Telegram
 ```
 
-El flujo actual solo envía mensajes al estudiante. En `TutorBot.json` no hay ningún nodo que notifique al tutor; la línea discontinua muestra una mejora pendiente.
+El workflow conversacional `TutorBot.json` responde al estudiante y no notifica al tutor. El workflow separado `TutorBot_Web.json` notifica al chat administrativo cuando se recibe una solicitud web.
 
 ## Datos de `TutorBot_DB`
 
@@ -218,13 +330,13 @@ Google Sheets no aplica validaciones estrictas a estas columnas. Los formatos in
 
 | Columna | Tipo o valores | Uso |
 | :--- | :--- | :--- |
-| `id_tutoria` | Texto, formato `TUT-` más números | Código que se entrega al reservar. Se genera con los últimos cinco dígitos de `Date.now()`, así que podría repetirse. |
-| `id_estudiante` | Texto (ID de Telegram) | Identifica al estudiante que hizo la reserva. |
+| `id_tutoria` | Texto, prefijo `TUT-` | El flujo de Telegram usa los últimos cinco dígitos de `Date.now()`; el workflow web usa un sufijo aleatorio. |
+| `id_estudiante` | Texto (ID o usuario de Telegram) | Identifica al estudiante. Las filas web guardan el usuario `@...`. |
 | `id_tutor` | Texto | Tutor seleccionado. |
 | `materia` | Texto | Materia solicitada. |
 | `fecha` | Texto `AAAA-MM-DD` | Fecha que acepta el Wizard. |
 | `hora` | Texto, se recomienda `HH:mm` | Hora de inicio guardada para la tutoría. |
-| `estado` | `Asignada` / `Cancelada` | Son los estados que escribe el workflow. No escribe `Solicitada`, `Confirmada` ni `Finalizada`. |
+| `estado` | `Solicitada` / `Asignada` / `Cancelada` | El wizard asigna/cancela; la web también puede crear solicitudes `Solicitada`. |
 
 ### Hoja `SESSIONS`
 
