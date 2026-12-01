@@ -64,3 +64,19 @@ Sheets no fuerza estos tipos; son los formatos que espera el workflow.
 3. Al cancelar, comprueba que el código pertenece al estudiante que lo envió.
 4. Si necesitas una consulta de estado, agrégala como una opción distinta de cancelar.
 5. Si el tutor debe recibir avisos, agrega el nodo y configura su medio de contacto.
+
+## 6. Inicio de Telegram y vínculo desde el portal
+
+El código de `Cerebro_Wizard` distingue `/start` de `/start <ID_TUTORIA>`. El comando sin argumento conserva el menú. El comando con ID acepta únicamente entre 1 y 64 caracteres alfanuméricos, `-` o `_`, busca una coincidencia sin distinguir mayúsculas en `TUTORIAS`, responde con los datos de esa fila y escribe el ID consultado en `SESSIONS.datos_parciales`. Un ID inexistente produce un mensaje claro y no modifica tutorías ni disponibilidad.
+
+El enlace generado es `https://t.me/micochinabot?start=TUT-12345`. Las solicitudes de la web de demostración se guardan solo en el navegador; el workflow no tiene un nodo Webhook para insertarlas en Sheets. Por tanto, el deep link solo devolverá una tutoría si el ID ya existe en `TUTORIAS`.
+
+## 7. Configuración de n8n en este repositorio
+
+El canvas del workflow agrupa visualmente la entrada y lecturas, la combinación y lógica del Wizard, la sesión y respuesta, y las ramas de reserva/cancelación mediante notas adhesivas. Las posiciones y notas no cambian las conexiones.
+
+El export `TutorBot.json` incluye IDs/nombres de referencia para credenciales de Telegram y Google Sheets, pero no contiene los tokens. Después de importarlo, asigna las credenciales creadas en tu instancia. Las hojas se seleccionan por el documento `TutorBot_DB`; el export conserva los nombres de pestaña en caché y sus `gid`. Ejecuta `Leer_TUTORES` y confirma que entrega filas antes de activar el flujo.
+
+La columna de actualización de disponibilidad se llama `estado ` en el mapeo exportado, con un espacio al final. Verifica si el encabezado real en `DISPONIBILIDAD` coincide exactamente antes de ejecutar una reserva o cancelación; no cambies la hoja de datos de producción para compensar el nombre sin confirmar cuál es el correcto.
+
+El contenedor local se gestiona desde `docker-compose.yml`, con `WEBHOOK_URL` HTTPS en `.env` (mapeada por Compose a `N8N_WEBHOOK_URL` en n8n) y el volumen externo `n8n_data`. El portal web es un prototipo aparte y no se conecta al workflow actual mediante HTTP.

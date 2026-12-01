@@ -1,6 +1,6 @@
 # TutorBot — Sistema Automatizado de Asesorías Académicas
 
-![Estado](https://img.shields.io/badge/Estado-Completado-brightgreen)
+![Estado](https://img.shields.io/badge/Estado-Demo%20local-blue)
 ![Orquestación](https://img.shields.io/badge/Orquestación-n8n-orange)
 ![Interfaz](https://img.shields.io/badge/Interfaz-Telegram%20Bot-blue)
 ![Base de Datos](https://img.shields.io/badge/Base%20de%20Datos-Google%20Sheets-success)
@@ -13,6 +13,59 @@
 
 * **Nelly Yulied Benítez Martínez** (`@Yuly18b`)
 * **Manuel Esteban González Abril** 
+
+## Ejecución local en Windows con Docker
+
+n8n se ejecuta en el contenedor `tutorbot-n8n`; no requiere instalación nativa en Windows. El volumen externo `n8n_data` conserva workflows, credenciales y configuración al recrear el contenedor.
+
+1. Instala y abre Docker Desktop. Desde PowerShell, clona el repositorio y prepara el archivo de entorno:
+
+   ```powershell
+   git clone https://github.com/Yuly18b/Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly.git
+   Set-Location Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+2. Inicia un túnel HTTPS hacia el puerto local 5678, por ejemplo, en otra ventana de PowerShell:
+
+   ```powershell
+   npx localtunnel --port 5678
+   ```
+
+   Copia la URL HTTPS que entrega el túnel en `WEBHOOK_URL` dentro de `.env`. Compose la pasa a n8n como `N8N_WEBHOOK_URL`. El túnel debe permanecer abierto mientras Telegram se comunica con n8n. Si cambia la URL, actualiza `.env`, recrea el servicio y verifica el webhook de Telegram.
+
+3. Conserva el volumen existente y levanta n8n:
+
+   ```powershell
+   docker volume inspect n8n_data
+   if ($LASTEXITCODE -ne 0) { docker volume create n8n_data }
+   docker compose config
+   docker compose up -d
+   docker compose ps
+   docker compose logs -f n8n
+   ```
+
+   Abre `http://localhost:5678`. El túnel también hace accesible el editor de n8n: configura su acceso y no compartas la URL. Compose exige un volumen externo llamado exactamente `n8n_data`; no lo elimina al bajar el servicio. No uses `docker compose down -v` si quieres conservar datos.
+
+   Si ya existe un contenedor `tutorbot-n8n` creado con `docker run`, Compose no puede adoptarlo por el nombre. Antes de migrar, confirma con `docker inspect tutorbot-n8n` que su montaje sea `n8n_data:/home/node/.n8n` y respalda la instancia. Solo entonces detén y elimina el contenedor (sin `-v`) para liberar el nombre; el volumen debe permanecer intacto. No ejecutes estos pasos si el montaje no coincide.
+
+   ```powershell
+   docker inspect tutorbot-n8n --format "{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}"
+   # Solo después de comprobar el montaje y respaldar:
+   docker stop tutorbot-n8n
+   docker rm tutorbot-n8n
+   ```
+
+4. Para servir el portal demostrativo, abre otra terminal desde la raíz del repositorio:
+
+   ```powershell
+   py -m http.server 8080 --directory web
+   ```
+
+   Visita `http://localhost:8080`. `N8N_CORS_ALLOW_ORIGIN` en `.env` usa ese origen para las pruebas desde navegador. Es la variable de n8n para el origen CORS; no `N8N_CORS_ORIGIN`.
+
+El `.env` local está excluido de Git. No reemplaces ni subas ese archivo; comparte solo `.env.example` sin valores reales.
 
 ---
 
@@ -64,30 +117,55 @@ La hoja de cálculo **`TutorBot_DB`** está compuesta por cuatro pestañas:
 
 ```text
 Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly/
-├── TutorBot.json      # Exportación del flujo completo en n8n
-└── README.md          # Documentación, instrucciones y evidencias del funcionamiento
-
+├── .env.example                  # Plantilla sin secretos
+├── .gitignore                    # Excluye entorno local y datos
+├── docker-compose.yml            # n8n en Docker y volumen externo n8n_data
+├── TutorBot.json                 # Exportación del workflow n8n existente
+├── docs/ESPECIFICACION_TECNICA.md
+├── web/                          # Portal interactivo de demostración
+└── README.md
 ```
 
 ## Instrucciones de Despliegue y Uso
 
-1. Clonar o descargar el repositorio:
+Con n8n disponible en `http://localhost:5678`, importa `TutorBot.json` desde el menú **Workflows → Import from File**. El export contiene referencias a credenciales, no tokens; selecciona tus propias credenciales de Telegram y Google Sheets en los nodos que las solicitan.
 
-git clone https://github.com/Yuly18b/Proyecto_TutorBot_Gonzalez_Manuel_y_Ben-tez_Nelly.git
+Antes de activar el workflow:
 
-2. Importar el flujo en n8n:
+1. Confirma que `Telegram Trigger` y `Send a text message` usan la credencial del bot **@micochinabot**.
+2. En `Leer_TUTORES`, selecciona el documento `TutorBot_DB`, la hoja `TUTORES` y la operación **Get Row(s)**; ejecuta el nodo y confirma que devuelve filas. Repite la comprobación para `DISPONIBILIDAD`, `SESSIONS` y `TUTORIAS`.
+3. Comprueba los encabezados de las cuatro hojas. El mapeo de `Actualizar_DISPONIBILIDAD` contiene actualmente el nombre de columna `estado ` con un espacio final; compáralo con el encabezado real antes de probar escrituras.
+4. Activa el workflow y envía `/start` al bot. Revisa la ejecución del trigger, las lecturas de Sheets, el mensaje de respuesta y la fila añadida a `SESSIONS`. Prueba reservas/cancelaciones solo con una copia de los datos, ya que el flujo escribe en Sheets.
 
-Abre tu instancia de n8n, crea un nuevo workflow, entra al menú (...) ➔ Import from File y selecciona TutorBot.json.
+El enlace `https://t.me/micochinabot?start=TUT-12345` envía `/start TUT-12345`. El workflow busca ese ID en `TUTORIAS`, responde con sus datos y almacena el ID consultado dentro de `SESSIONS.datos_parciales`. Si no existe en la hoja, informa que no lo encontró. `/start` sin argumento conserva el menú habitual. En **Seguimiento**, la web permite generar un deep link desde un ID existente: valida el formato y n8n verifica que la fila exista. El portal sigue siendo demostrativo: sus solicitudes locales no se insertan en Sheets, por lo que su botón abre el menú y no enlaza un ID local inexistente en `TUTORIAS`.
 
-3. Configurar credenciales:
+El sitio `web/` es una demostración con datos locales. Su formulario no se conecta al workflow exportado: `TutorBot.json` se inicia mediante Telegram y no contiene un nodo Webhook HTTP para recibir solicitudes del portal.
 
-Telegram API: Conecta el token del bot generado en @BotFather en los nodos de Telegram.
+### Diagnóstico de Telegram y túnel
 
-Google Sheets: Conecta tu cuenta de Google y selecciona la hoja TutorBot_DB en los nodos correspondientes.
+```powershell
+docker ps -a --filter name=tutorbot-n8n
+docker compose config
+docker logs --tail 100 tutorbot-n8n
+```
 
-4. Activar y probar:
+`N8N_CORS_ALLOW_ORIGIN` solo controla llamadas desde navegador; no registra el webhook de Telegram. Para el bot, `WEBHOOK_URL` debe ser la URL HTTPS pública vigente del túnel; Compose la pasa a n8n como `N8N_WEBHOOK_URL`. El workflow debe estar activo. Si cambia la URL, actualiza `.env`, recrea el contenedor sin borrar `n8n_data`, y desactiva/activa el workflow en n8n. Verifica además que las credenciales de los dos nodos Telegram usen el token vigente de `@micochinabot`; no lo pegues en logs o Git.
 
-Deja el flujo en estado activo/publicado en n8n y chatea con el bot en Telegram para probar solicitudes, sugerencias de fecha, cierre (salir) y cancelaciones.
+### Git después de validar los cambios
+
+Revisa y prepara solo los archivos del proyecto. No incluyas `.env`, tokens ni exportaciones locales:
+
+```powershell
+git status --short
+git diff --check
+git switch -c docs/tutorbot-docker-web
+git add .gitignore .env.example docker-compose.yml README.md docs/ESPECIFICACION_TECNICA.md TutorBot.json web
+git diff --cached --check
+git commit -m "docs: prepare TutorBot Docker demo"
+git push -u origin docs/tutorbot-docker-web
+```
+
+Estos comandos son una guía para ejecutar cuando la configuración local y las pruebas con credenciales estén listas.
 
 
 ## Capturas del Flujo y Evidencias

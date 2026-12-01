@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+TutorBot_raw.json
+n8n_data/
+node_modules/
+*.log
+*.local
+*.backup.json
+.DS_Store
+Thumbs.db
