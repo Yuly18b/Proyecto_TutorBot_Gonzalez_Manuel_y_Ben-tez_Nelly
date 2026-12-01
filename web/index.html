@@ -36,7 +36,7 @@
             <div class="hero-copy">
               <p class="eyebrow">Sistema de Asesorías Académicas</p>
               <h1>Tu tutoría, a un mensaje de distancia.</h1>
-              <p class="hero-lead">Explora el portal de demostración y conoce cómo el bot de Telegram organiza tutorías con apoyo de n8n y Google Sheets.</p>
+              <p class="hero-lead">Consulta disponibilidad real, reserva una franja o envía tu solicitud a coordinación. También puedes continuar por Telegram.</p>
               <div class="button-row">
                 <a class="button button-gold" href="#solicitar">Solicitar tutoría</a>
                 <a class="button button-ghost" href="#arquitectura">Ver arquitectura</a>
@@ -47,9 +47,9 @@
               <p class="hero-note-number">01 — 03</p>
               <h2>Del campus a tu chat</h2>
               <ol class="steps">
-                <li><span>1</span>Explora materias y horarios de ejemplo.</li>
-                <li><span>2</span>Prueba el formulario en este navegador.</li>
-                <li><span>3</span>Abre el bot real por separado en Telegram.</li>
+                <li><span>1</span>Consulta materias y horarios desde Google Sheets.</li>
+                <li><span>2</span>Confirma una reserva o envía una solicitud pendiente.</li>
+                <li><span>3</span>Recibe un código y continúa en el bot de Telegram.</li>
               </ol>
             </aside>
           </div>
@@ -81,13 +81,13 @@
             </article>
             <article class="architecture-card">
               <span>04</span>
-              <h3>Portal demostrativo</h3>
-              <p>El catálogo y panel web muestran la experiencia propuesta con datos locales de ejemplo; no leen ni escriben directamente en Sheets.</p>
+              <h3>Portal web integrado</h3>
+              <p>El portal consulta disponibilidad y registra tutorías en Google Sheets mediante un webhook autenticado de n8n.</p>
             </article>
           </div>
-          <aside class="demo-status" aria-label="Estado de la demostración">
-            <strong>Estado de demostración</strong>
-            <p>El workflow procesa <code>/start ID_TUTORIA</code> y consulta la hoja <code>TUTORIAS</code>. El portal es una demostración independiente: sus solicitudes se guardan en este navegador y no se insertan en Google Sheets.</p>
+          <aside class="demo-status" aria-label="Estado del portal">
+            <strong>Estado del portal</strong>
+            <p>Las reservas del portal se guardan en <code>TUTORIAS</code> y generan un aviso administrativo. El panel de coordinación de esta demo conserva datos de muestra; no uses sus métricas como reporte operativo.</p>
           </aside>
         </section>
 
@@ -97,7 +97,7 @@
               <p class="eyebrow eyebrow-dark">Oferta académica</p>
               <h2 id="catalogo-title">Catálogo de materias</h2>
             </div>
-            <p>Selecciona una tarjeta para comenzar tu solicitud.</p>
+            <p>Las materias y tutores activos se cargan desde <code>TutorBot_DB</code>.</p>
           </div>
           <div id="catalogo" class="catalog-grid"></div>
         </section>
@@ -107,7 +107,7 @@
             <section class="panel schedule-panel" aria-labelledby="horario-title">
               <p class="panel-kicker">Paso 1</p>
               <h2 id="horario-title">Fecha y horario</h2>
-              <p class="muted">Las franjas se calculan con los datos de disponibilidad y tutorías incluidos en esta demostración.</p>
+              <p class="muted">Los horarios se consultan en n8n y se contrastan con las tutorías ya registradas.</p>
 
               <div class="field">
                 <label for="materia">Materia</label>
@@ -119,7 +119,7 @@
               </div>
               <div class="slots-heading">
                 <h3>Franjas libres</h3>
-                <span>Sesiones de 1 hora</span>
+                <span>Disponibilidad de Google Sheets</span>
               </div>
               <div id="franjas" class="slots" aria-live="polite"></div>
               <p id="error-horario" class="field-error" role="alert"></p>
@@ -131,6 +131,17 @@
               <p id="resumen-solicitud" class="request-summary"></p>
 
               <form id="form-solicitud" novalidate>
+                <div class="field">
+                  <label for="modo-reserva">¿Cómo deseas continuar?</label>
+                  <select id="modo-reserva" name="modo">
+                    <option value="request">Enviar solicitud pendiente</option>
+                    <option value="confirm">Confirmar una franja disponible</option>
+                    <option value="telegram">Continuar por Telegram</option>
+                  </select>
+                </div>
+                <p id="ayuda-modalidad" class="muted">Coordinación recibirá tu solicitud y se pondrá en contacto contigo.</p>
+                <p class="muted">Tu nombre, correo y notas se envían al chat de coordinación configurado; el portal no los guarda en este navegador.</p>
+                <div id="datos-estudiante">
                 <div class="form-grid">
                   <div class="field field-full">
                     <label for="nombre">Nombre completo</label>
@@ -152,15 +163,16 @@
                     <textarea id="notas" name="notas" rows="4" maxlength="500" placeholder="Describe el tema o la actividad en la que necesitas apoyo."></textarea>
                   </div>
                 </div>
-                <button id="enviar-solicitud" class="button button-primary" type="submit">Enviar solicitud</button>
+                </div>
+                <button id="enviar-solicitud" class="button button-primary" type="submit">Enviar solicitud pendiente</button>
                 <p id="estado-envio" class="form-status" role="status" aria-live="polite"></p>
               </form>
 
               <div id="solicitud-exitosa" class="success-card" hidden>
-                <p class="success-label">Solicitud registrada</p>
+                <p id="solicitud-etiqueta" class="success-label">Solicitud registrada</p>
                 <h3 id="solicitud-id"></h3>
-                <p>La solicitud se guarda en este navegador. El workflow actual no recibe estos datos ni confirma reservas del portal.</p>
-                <a id="continuar-telegram" class="button button-primary" href="https://t.me/micochinabot" target="_blank" rel="noopener noreferrer">Abrir el menú de TutorBot</a>
+                <p id="solicitud-mensaje">La tutoría fue registrada en Google Sheets.</p>
+                <a id="continuar-telegram" class="button button-primary" href="https://t.me/micochinabot" target="_blank" rel="noopener noreferrer">Ver tutoría en TutorBot</a>
               </div>
             </section>
           </div>
@@ -170,20 +182,20 @@
           <div class="status-card">
             <p class="eyebrow eyebrow-dark">Seguimiento</p>
             <h2 id="estado-title">Consulta el estado</h2>
-            <p class="muted">Busca IDs de ejemplo o solicitudes guardadas en este navegador.</p>
+            <p class="muted">Consulta un ID de tutoría o usuario de Telegram en Google Sheets.</p>
             <form id="form-consulta" class="search-form">
-              <label class="sr-only" for="consulta">ID o usuario de Telegram</label>
-              <input id="consulta" type="search" placeholder="TB-1042 o @mariag">
+              <label class="sr-only" for="consulta">ID de tutoría o identificador de estudiante</label>
+              <input id="consulta" type="search" placeholder="TUT-12345 o @usuario / ID Telegram">
               <button class="button button-primary" type="submit">Consultar</button>
             </form>
             <div id="resultados-consulta" class="results" aria-live="polite"></div>
             <div class="deep-link-panel">
               <h3>Abrir una tutoría existente en Telegram</h3>
-              <p class="muted">Ingresa un ID de la hoja <code>TUTORIAS</code>. Esta página valida el formato; n8n confirma si el registro existe.</p>
+              <p class="muted">El portal verifica el ID en la hoja <code>TUTORIAS</code> antes de abrir el deep link.</p>
               <form id="form-deep-link" class="search-form" novalidate>
                 <label class="sr-only" for="deep-link-id">ID existente de tutoría</label>
                 <input id="deep-link-id" type="text" maxlength="64" autocomplete="off" placeholder="TUT-12345" aria-describedby="deep-link-help deep-link-status">
-                <button class="button button-primary" type="submit">Validar ID</button>
+                <button id="validar-deep-link" class="button button-primary" type="submit">Consultar y validar</button>
               </form>
               <p id="deep-link-help" class="muted">Solo se aceptan letras, números, guion y guion bajo (1–64 caracteres).</p>
               <p id="deep-link-status" class="form-status" role="status" aria-live="polite"></p>
@@ -286,32 +298,28 @@
               <form id="form-config" class="panel config-card">
                 <p class="panel-kicker">Integraciones</p>
                 <h2>Conexión con n8n y Telegram</h2>
-                <p class="muted">La configuración se guarda únicamente en este navegador.</p>
-                <div class="field">
-                  <label for="webhook-url">URL del Webhook de n8n</label>
-                  <input id="webhook-url" type="url" placeholder="https://tu-n8n.com/webhook/tutorbot" autocomplete="off">
-                </div>
+                <p class="muted">El portal se conecta al webhook interno de n8n desde el backend Docker; no pegues URLs ni secretos aquí.</p>
                 <div class="field">
                   <label for="bot-username">Usuario del bot de Telegram (sin @)</label>
                   <input id="bot-username" type="text" placeholder="micochinabot" autocomplete="off">
                 </div>
                 <p class="deep-link-preview">Deep link: <code id="deep-link-preview"></code></p>
                 <div class="button-row">
-                  <button class="button button-primary" type="submit">Guardar configuración</button>
-                  <button id="probar-webhook" class="button button-secondary" type="button">Enviar prueba en vivo</button>
+                  <button class="button button-primary" type="submit">Guardar usuario del bot</button>
+                  <button id="probar-webhook" class="button button-secondary" type="button">Comprobar conexión</button>
                 </div>
                 <p id="estado-config" class="form-status" role="status" aria-live="polite"></p>
               </form>
               <section class="panel config-card" aria-labelledby="registro-title">
                 <p class="panel-kicker">Diagnóstico</p>
                 <h2 id="registro-title">Registro de envíos</h2>
-                <p class="muted">Se muestran las últimas 10 pruebas de esta sesión.</p>
+                <p class="muted">Estado de la conexión del portal con el workflow web de n8n.</p>
                 <div id="registro-webhook" class="webhook-log" aria-live="polite"><p class="empty-message">Aún no has enviado pruebas.</p></div>
               </section>
             </div>
             <aside class="integration-note">
               <strong>Importante</strong>
-              <p>El portal usa datos locales de demostración. Aunque permite probar una URL HTTP, el workflow actual solo recibe mensajes de Telegram y no tiene un nodo Webhook para solicitudes web. No envíes datos reales; protege el panel antes de publicarlo.</p>
+              <p>Las escrituras web se autentican entre los contenedores mediante <code>N8N_WEBHOOK_AUTH_TOKEN</code>. Mantén la web en <code>localhost</code>, protege el acceso al editor n8n y no publiques el panel sin autenticación.</p>
             </aside>
           </section>
         </section>

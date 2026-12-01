@@ -17,6 +17,23 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
 
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: tutorbot-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      WEB_PUBLIC_PORT: ${WEB_PORT:-8080}
+      N8N_INTERNAL_WEBHOOK_URL: http://n8n:5678/webhook/tutorbot-web
+      N8N_WEBHOOK_AUTH_TOKEN: ${N8N_WEBHOOK_AUTH_TOKEN:-}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
+    depends_on:
+      - n8n
+
 volumes:
   n8n_data:
     external: true

@@ -1,0 +1,10 @@
+.env
+.env.*
+.git
+.gitignore
+.n8n
+n8n_data
+node_modules
+**/node_modules
+TutorBot_raw.json
+*.log

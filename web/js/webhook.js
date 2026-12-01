@@ -27,41 +27,35 @@ export function telegramDeepLink(username, tutoriaId) {
   return `${telegramUrl(username)}?start=${id}`;
 }
 
-export function webhookUrlValida(valor) {
-  try {
-    const url = new URL(valor);
-    return url.protocol === "https:" || url.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Envía un evento JSON a n8n y siempre devuelve un objeto serializable.
- * El navegador exige que n8n permita CORS. No agregues secretos al payload.
- */
-export async function enviarWebhook(url, payload, timeoutMs = 12000) {
-  if (!webhookUrlValida(url)) {
-    return { ok: false, status: 0, body: "Ingresa una URL HTTP o HTTPS válida." };
-  }
-
+export async function llamarAPI(payload, timeoutMs = 45000) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, {
+    const response = await fetch("/api/tutorbot", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    const body = (await response.text()).slice(0, 2000);
-    return { ok: response.ok, status: response.status, body };
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("El backend web no devolvió JSON. Inicia su servicio con Docker Compose y verifica n8n.");
+    }
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || `n8n respondió con HTTP ${response.status}.`);
+    }
+    return data;
   } catch (error) {
-    const motivo = error instanceof DOMException && error.name === "AbortError"
-      ? "La conexión superó el tiempo de espera."
-      : "Sin respuesta. Revisa la URL, HTTPS y la configuración CORS de n8n.";
-    return { ok: false, status: 0, body: motivo };
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("La conexión superó el tiempo de espera.");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("No se pudo conectar con el portal. Verifica Docker y n8n.");
+    }
+    throw error;
   } finally {
     clearTimeout(timeout);
   }

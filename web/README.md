@@ -1,251 +1,103 @@
-# TutorBot – Sistema de Asesorías Académicas
+# Portal web de TutorBot
 
-Prototipo estático para **CampusLands**: portal del estudiante y panel de coordinación académica con datos locales de demostración. La automatización real del repositorio corre por separado en **n8n + Docker + Google Sheets + Telegram**.
+El portal permite consultar materias y franjas reales, crear una tutoría en Google Sheets, buscar su estado y abrir el bot `@micochinabot` con un deep link. El sitio y su pequeño backend se ejecutan juntos en Docker Compose; el backend guarda la clave de acceso al webhook y nunca la expone al navegador.
 
-El prototipo no lee ni escribe directamente en Google Sheets y el workflow `TutorBot.json` no incluye un nodo Webhook HTTP para recibir solicitudes del formulario.
+## Funciones
 
-## 1. Alcance del proyecto
+- **Catálogo en vivo:** materias y tutores activos desde `TutorBot_DB` → `TUTORES`.
+- **Disponibilidad en vivo:** franjas calculadas desde `DISPONIBILIDAD` y cotejadas con tutorías existentes en `TUTORIAS`.
+- **Tres formas de continuar:** crear una solicitud pendiente, confirmar una franja libre o abrir el bot en Telegram.
+- **Registro y notificación:** las solicitudes web se escriben en `TUTORIAS`; n8n avisa al chat administrativo por Telegram.
+- **Seguimiento y enlaces:** consulta tutorías por ID/identificador de estudiante y valida IDs de `TUTORIAS` antes de generar `https://t.me/micochinabot?start=<ID_TUTORIA>`.
+- **Panel de coordinación:** todavía muestra datos de demostración; no lo uses como informe operativo.
 
-TutorBot permite:
+La aplicación no depende de npm ni de un proceso de compilación. Se usa solo la biblioteca estándar de Node.js del contenedor.
 
-- Consultar un catálogo de materias y sus tutores activos.
-- Elegir una fecha y una franja libre de una hora.
-- Solicitar una tutoría con datos del estudiante y tema a reforzar.
-- Enviar la solicitud como JSON a una URL de prueba configurable (no al workflow actual sin agregar un nodo Webhook).
-- Generar un enlace de Telegram a partir de un ID existente de `TUTORIAS`; la página valida el formato y n8n confirma si el registro existe.
-- Consultar tutorías por ID o usuario de Telegram.
-- Revisar métricas, filtros, trazabilidad, tutores y disponibilidad.
-- Guardar la configuración de integración y probar el webhook en vivo.
+## Ejecutar con Docker Compose
 
-No requiere frameworks, instalación de paquetes ni proceso de compilación.
-
-## 2. Estructura entregada
-
-```text
-tutorbot/
-├── index.html          # Estructura semántica; sin CSS ni JavaScript embebidos
-├── css/
-│   └── styles.css      # Diseño completo, adaptable a móvil y escritorio
-├── js/
-│   ├── data.js         # MATERIAS, TUTORES, DISPONIBILIDAD, TUTORIAS y SESSIONS
-│   ├── webhook.js      # n8n, validación de URL y deep links de Telegram
-│   └── app.js          # Vistas, eventos, validaciones, persistencia y estado
-└── README.md           # Documentación, rúbricas y despliegue
-```
-
-## 3. Ejecutar localmente
-
-Los módulos JavaScript deben servirse por HTTP; no abras `index.html` con doble clic (`file://`). En PowerShell, desde la raíz del repositorio:
+Desde la raíz del repositorio, abre PowerShell:
 
 ```powershell
-py -m http.server 8080 --directory web
+Copy-Item .env.example .env
+notepad .env
+docker volume inspect n8n_data
+if ($LASTEXITCODE -ne 0) { docker volume create n8n_data }
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
 ```
 
-Abre `http://localhost:8080`.
+Completa `.env` con:
 
-## 4. Datos y modelos de Google Sheets
-
-Los registros incluidos son **datos de demostración inventados**. Reflejan las hojas que n8n puede leer o actualizar; todavía no constituyen una sincronización en tiempo real con Google Sheets.
-
-### TUTORES
-
-| Campo | Tipo | Descripción |
-|---|---|---|
-| `id` | texto | Identificador único del tutor |
-| `nombre` | texto | Nombre completo |
-| `email` | texto | Correo institucional |
-| `telegram` | texto | Usuario con `@` |
-| `materias` | arreglo | IDs de materias que puede orientar |
-| `activo` | booleano | Define si aparece en la asignación |
-
-### DISPONIBILIDAD
-
-| Campo | Tipo | Descripción |
-|---|---|---|
-| `tutorId` | texto | Relación con `TUTORES.id` |
-| `dia` | número | 0=domingo, 1=lunes, …, 6=sábado |
-| `inicio` | texto | Hora inicial `HH:mm` |
-| `fin` | texto | Hora final `HH:mm` |
-
-### TUTORIAS
-
-| Campo | Tipo | Descripción |
-|---|---|---|
-| `id` | texto | Código único `TB-…` |
-| `estudiante`, `email`, `telegram` | texto | Datos de contacto y trazabilidad |
-| `materiaId` | texto | Relación con la materia |
-| `fecha`, `hora` | texto | Franja solicitada |
-| `tutorId` | texto o `null` | Tutor asignado |
-| `estado` | texto | Solicitada, Asignada, Confirmada o Finalizada |
-| `creada` | texto | Fecha de registro |
-| `minutosAsignacion` | número o `null` | Métrica de rapidez |
-
-### SESSIONS
-
-| Campo | Tipo | Descripción |
-|---|---|---|
-| `sessionId` | texto | Identificador de sesión |
-| `tutoriaId` | texto | Relación con `TUTORIAS.id` |
-| `telegram`, `chatId` | texto | Referencias de la conversación |
-| `canal` | texto | Canal de atención |
-| `ultimoEvento` | texto | Última acción del flujo |
-| `actualizada` | fecha ISO | Marca de la última actualización |
-
-`SESSIONS` se entrega como modelo para n8n. No se renderiza en el portal porque un `chatId` real es información privada y no debe exponerse en JavaScript público.
-
-## 5. Configuración de n8n
-
-1. Abre **Coordinación → Configuración n8n**.
-2. Pega la URL de un nodo **Webhook** configurado con método `POST`.
-3. Escribe el usuario del bot sin `@`.
-4. Pulsa **Guardar configuración**.
-5. Pulsa **Enviar prueba en vivo** y revisa el código HTTP y la respuesta.
-
-Esta función solo prueba la URL que configures. El workflow `TutorBot.json` actual no tiene un nodo Webhook y no puede recibir la solicitud web sin ampliarlo.
-
-Evento de prueba:
-
-```json
-{
-  "evento": "prueba",
-  "origen": "TutorBot Coordinación",
-  "enviado": "2026-11-27T18:00:00.000Z"
-}
-```
-
-Evento de solicitud:
-
-```json
-{
-  "evento": "nueva_tutoria",
-  "id": "TB-123456",
-  "estudiante": "María Gómez",
-  "email": "maria@campus.edu",
-  "telegram": "@mariag",
-  "materiaId": "MAT101",
-  "materia": "Cálculo Diferencial",
-  "fecha": "2026-11-30",
-  "hora": "10:00",
-  "tutorId": null,
-  "tutorSugeridoId": "T01",
-  "estado": "Solicitada",
-  "creada": "2026-11-27",
-  "minutosAsignacion": null,
-  "notas": "Necesito reforzar derivadas."
-}
-```
-
-### Flujo recomendado en n8n
-
-```text
-Webhook
-  → Validar campos
-  → Google Sheets: Append TUTORIAS
-  → Consultar TUTORES y DISPONIBILIDAD
-  → Asignar tutor / actualizar TUTORIAS
-  → Crear o actualizar SESSIONS
-  → Telegram: Send Message
-  → Respond to Webhook
-```
-
-Responde con HTTP 2xx para que el portal registre la solicitud como enviada. Para pruebas con el modo **Test URL** de n8n, ejecuta manualmente el flujo antes de enviar desde la página.
-
-### CORS y seguridad
-
-Esta entrega estática llama al webhook directamente desde el navegador. n8n debe permitir el origen del sitio mediante CORS; de lo contrario, el navegador bloqueará la llamada aunque el webhook funcione en Postman.
-
-Para producción se recomienda:
-
-- Interponer una función o proxy de servidor entre el portal y n8n.
-- No incluir tokens, credenciales de Google ni tokens de Telegram en estos archivos.
-- Proteger el panel de coordinación con autenticación y autorización.
-- Validar nuevamente todos los campos en n8n y aplicar límites de solicitudes.
-- Usar HTTPS; una página HTTPS no puede llamar a un webhook HTTP.
-
-## 6. Deep link de Telegram
-
-El enlace se construye en `js/webhook.js`:
-
-```text
-https://t.me/USUARIO_DEL_BOT?start=ID_TUTORIA
-```
-
-Ejemplo:
-
-```text
-https://t.me/micochinabot?start=TUT-12345
-```
-
-El usuario predeterminado es `micochinabot`. En **Seguimiento**, ingresa un ID real de `TUTORIAS` para generar `https://t.me/micochinabot?start=<ID_TUTORIA>`. La web valida que el payload tenga entre 1 y 64 caracteres alfanuméricos, `-` o `_`, pero no puede comprobar el registro porque no lee Sheets. El workflow acepta `/start` sin argumento para mostrar el menú y `/start <ID_TUTORIA>` para consultar la fila coincidente; guarda el ID consultado en `SESSIONS.datos_parciales`. Las solicitudes de la demostración se guardan en el navegador y no se agregan automáticamente a `TUTORIAS`; por eso su botón abre el menú y no crea un deep link a un ID inexistente.
-
-## 7. Persistencia local
-
-| Clave de `localStorage` | Contenido |
+| Variable | Uso |
 |---|---|
-| `tutorbot-settings` | URL del webhook y usuario del bot |
-| `tutorbot-solicitudes` | Solicitudes creadas desde ese navegador |
+| `WEBHOOK_URL` | URL HTTPS pública del túnel al puerto `5678` para que Telegram llegue al trigger. |
+| `WEB_PORT` | Puerto local del portal; predeterminado `8080`. |
+| `N8N_WEBHOOK_AUTH_TOKEN` | Secreto aleatorio de al menos 32 caracteres compartido solo entre el backend web y la credencial Header Auth de n8n. |
+| `TELEGRAM_ADMIN_CHAT_ID` | ID numérico del chat privado/grupo que recibe notificaciones. El administrador debe iniciar el bot primero; si se usa grupo, añade el bot al grupo. |
 
-La información es independiente por navegador y dispositivo. No es una base de datos compartida. Las nuevas solicitudes aparecen en la consulta de estado y en el panel del mismo navegador.
+El sitio queda en `http://localhost:8080` y n8n en `http://localhost:5678`. Compose publica la web solo en `127.0.0.1`; el navegador no puede llamar el webhook interno ni leer el token. No configures un túnel público al puerto `8080`. El túnel HTTPS de Telegram solo apunta al puerto `5678`.
 
-Si no hay webhook configurado, la solicitud se guarda localmente y la interfaz lo indica. Si el webhook está configurado pero falla, no se guarda como enviada.
+Genera el token en el equipo local; no lo pongas en la línea de comandos compartida ni en Git. Por ejemplo, Python puede mostrar un valor aleatorio:
 
-## 8. Despliegue
+```powershell
+py -c "import secrets; print(secrets.token_urlsafe(32))"
+```
 
-Publica el contenido de la carpeta `tutorbot` en cualquier hosting estático.
+Copia ese valor manualmente a `.env` y a la credencial de n8n. `.env` está excluido por `.gitignore`; comparte únicamente `.env.example`.
 
-### Netlify
+## Configurar n8n
 
-1. Crea un sitio nuevo y arrastra la carpeta `tutorbot`.
-2. No se requiere comando de build ni directorio de salida.
-3. Verifica que la URL final use HTTPS y configura ese origen en CORS.
+1. En n8n, crea una credencial **Header Auth** con encabezado `X-TutorBot-API-Token` y valor idéntico al de `N8N_WEBHOOK_AUTH_TOKEN`.
+2. Importa `TutorBot_Web.json` y asígnale esa credencial al nodo `Webhook Web`.
+3. En los nodos de Google Sheets, selecciona las credenciales OAuth2 con acceso a `TutorBot_DB`. Verifica que `TUTORES`, `DISPONIBILIDAD` y `TUTORIAS` devuelvan sus filas y encabezados.
+4. En `Guardar tutoría web`, confirma que los encabezados de `TUTORIAS` sean `id_tutoria`, `id_estudiante`, `id_tutor`, `materia`, `fecha`, `hora` y `estado`.
+5. Asigna al nodo `Avisar al chat administrativo` la credencial Telegram de `@micochinabot`.
+6. Configura `TELEGRAM_ADMIN_CHAT_ID` con el chat ID numérico del administrador. Inicia `@micochinabot` desde la cuenta personal que recibirá los mensajes y revisa `message.chat.id` en la ejecución de `TutorBot.json`; para grupos, añade el bot y lee el ID del grupo en una ejecución. Un bot no puede iniciar chats privados por sí solo.
+7. Guarda y activa `TutorBot_Web.json`. Su URL de producción debe corresponder a `http://n8n:5678/webhook/tutorbot-web` desde la red Docker.
+8. Mantén activo el workflow original `TutorBot.json` para procesar `/start` y los enlaces `?start=<ID_TUTORIA>`.
+9. Si cambias `N8N_WEBHOOK_AUTH_TOKEN`, actualiza también la credencial Header Auth en n8n y reinicia el backend web:
 
-### Vercel
+   ```powershell
+   docker compose up -d --build web
+   ```
 
-1. Importa la carpeta como proyecto.
-2. Selecciona **Other** como framework.
-3. Deja vacío el comando de build y usa la raíz como directorio de salida.
+   Si cambia `TELEGRAM_ADMIN_CHAT_ID`, reinicia el servicio web. Si cambia `WEBHOOK_URL`, recrea n8n y desactiva/activa el workflow de Telegram para registrar el webhook HTTPS actual.
 
-### GitHub Pages
+No escribas el token de Telegram, el de Header Auth ni credenciales OAuth en archivos del repositorio. Usa las credenciales protegidas de n8n.
 
-1. Sube los archivos a un repositorio.
-2. En **Settings → Pages**, publica desde la rama principal y la raíz.
-3. Como los recursos usan rutas relativas (`./css`, `./js`), funcionan también en un subdirectorio.
+## Cómo se determina la disponibilidad
 
-Después del despliegue, prueba una solicitud real y un deep link. No uses credenciales productivas en datos de demostración.
+El webhook lee las filas de `TUTORES`, `DISPONIBILIDAD` y `TUTORIAS` en cada consulta. Solo presenta materias de tutores activos y filas con estado libre/disponible; calcula bloques de 60 minutos dentro de cada rango y descarta horas que se solapen con tutorías vigentes para esa fecha.
 
-## 9. Matriz de verificación y rúbricas CampusLands
+Una **solicitud pendiente** se guarda con estado `Solicitada`, sin tutor asignado y con `hora` igual a la hora preferida o `Por definir`. Una **confirmación** vuelve a comprobar la franja y se guarda con estado `Asignada` y su tutor. Ninguno de los modos modifica el estado de la fila semanal de `DISPONIBILIDAD`: cambiarla podría bloquear todo el bloque recurrente. La ocupación se deriva de las filas de `TUTORIAS`.
 
-| Criterio | Evidencia en la entrega | Verificación sugerida |
-|---|---|---|
-| Estructura HTML limpia | `index.html` semántico, sin estilos ni scripts embebidos | Validar consola sin errores y navegación por teclado |
-| CSS completo y adaptable | `css/styles.css` | Probar 360 px, 768 px y escritorio |
-| Modelado de datos | `js/data.js` con cuatro hojas y funciones de consulta | Revisar relaciones por IDs y estados |
-| Gestión de estado y eventos | `js/app.js` | Seleccionar materia, fecha, franja y filtros |
-| Integración n8n | `js/webhook.js` y panel de prueba | Enviar evento y comprobar HTTP 2xx |
-| Integración Telegram | Deep link con un ID escrito desde `TUTORIAS` | Abrir el enlace y comprobar el ID en Sheets |
-| Trazabilidad | Tabla con estudiante, tutor, fecha, asignación y estado | Filtrar por cada estado y buscar por ID |
-| Métricas académicas | Asignación ≤30 min, totales, tutores y materias críticas | Comparar valores con los datos de muestra |
-| Documentación | Este README | Ejecutar desde cero siguiendo las instrucciones |
-| Despliegue estático | Sin dependencias ni build | Publicar y repetir el flujo principal |
+Google Sheets no ofrece una operación transaccional de bloqueo para este flujo. Para el volumen de demostración se revalida inmediatamente antes de escribir, pero dos confirmaciones simultáneas podrían competir. No uses esta implementación para reservas de alto volumen sin añadir una base de datos con unicidad/transacciones.
 
-## 10. Lista de aceptación
+El `id_estudiante` de las filas creadas desde la web contiene el usuario de Telegram. Nombre, correo y notas se envían en el aviso de coordinación, pero no se agregan a columnas inexistentes en la hoja. Los logs de n8n pueden incluir datos de ejecución: limita su acceso y retención.
 
-- [ ] El catálogo muestra materias y tutores activos.
-- [ ] Una materia sin tutor activo se identifica correctamente.
-- [ ] Las franjas ocupadas no aparecen como disponibles.
-- [ ] El formulario valida nombre, correo, Telegram, fecha y hora.
-- [ ] n8n recibe el evento `nueva_tutoria` con el tutor sugerido.
-- [ ] El deep link usa un ID que existe en `TUTORIAS`.
-- [ ] La consulta encuentra resultados por ID y por Telegram.
-- [ ] Los filtros y la búsqueda actualizan la tabla.
-- [ ] Las hojas TUTORES y DISPONIBILIDAD se visualizan en coordinación.
-- [ ] La prueba del webhook muestra respuesta o error de manera visible.
-- [ ] La página funciona en móvil y escritorio.
+## Prueba manual
 
-## 11. Límites de esta entrega
+1. Abre `http://localhost:8080` y espera a que cargue el catálogo desde Sheets.
+2. Selecciona una materia y una fecha futura que tenga disponibilidad.
+3. Envía una solicitud pendiente sin franja o confirma una franja visible.
+4. Comprueba en `TUTORIAS` el ID devuelto, el estado, la materia, la fecha y el usuario.
+5. Comprueba el mensaje enviado a `TELEGRAM_ADMIN_CHAT_ID`.
+6. En seguimiento, busca el ID y pulsa **Consultar y validar** en el generador del deep link.
+7. Abre el enlace y confirma que `@micochinabot` recibe `/start <ID_TUTORIA>` y consulta el registro.
+8. Cambia la modalidad a Telegram para abrir el menú sin crear una reserva web.
 
-- Los datos iniciales son de muestra; no se leen automáticamente desde Google Sheets.
-- La asignación definitiva, confirmaciones y recordatorios pertenecen al workflow de n8n.
-- La consulta de estado combina datos de muestra y solicitudes locales, no una base central.
-- El panel no incluye autenticación y no debe usarse como panel administrativo público sin protección adicional.
-- El envío directo depende de CORS; un proxy de servidor es la opción recomendada para producción.
+Si la web muestra un error, revisa `docker compose logs --tail 100 web n8n` y la ejecución del workflow web en n8n. Una notificación puede fallar después de guardar: en ese caso el sitio indica que la tutoría sí quedó registrada y que se debe avisar a coordinación por otro medio.
+
+## Verificaciones seguras
+
+```powershell
+docker compose ps
+docker compose config --quiet
+Invoke-RestMethod http://localhost:8080/healthz
+node --test web/tests/*.test.mjs
+git status --short
+git diff --check
+```
+
+Antes de compartir cambios, confirma que `.env` no aparezca en Git y que el export `TutorBot_Web.json` solo contenga nombres/IDs de credenciales, nunca valores de secretos.

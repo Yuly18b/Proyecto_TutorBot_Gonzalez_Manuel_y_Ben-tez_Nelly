@@ -5,9 +5,7 @@ import {
   MATERIAS,
   TUTORES,
   TUTORIAS,
-  fechaLocal,
   formatearFecha,
-  franjasLibres,
   materiaNombre,
   metricas,
   toISO,
@@ -16,16 +14,15 @@ import {
 } from "./data.js";
 import {
   botUsernameValido,
-  enviarWebhook,
+  llamarAPI,
   normalizarBotUsername,
   telegramDeepLink,
   telegramUrl,
-  webhookUrlValida,
 } from "./webhook.js";
 
 const SETTINGS_KEY = "tutorbot-settings";
 const REQUESTS_KEY = "tutorbot-solicitudes";
-const DEFAULT_SETTINGS = { webhookUrl: "", botUsername: "micochinabot" };
+const DEFAULT_SETTINGS = { botUsername: "micochinabot" };
 const LEGACY_BOT_USERNAMES = ["TutorBotCampusBot", "diablitouwubot"];
 
 const $ = (selector) => document.querySelector(selector);
@@ -45,18 +42,26 @@ const solicitudesGuardadas = leerJSON(REQUESTS_KEY, []);
 const botUsernameGuardado = normalizarBotUsername(settingsGuardados.botUsername);
 const state = {
   settings: {
-    webhookUrl: typeof settingsGuardados.webhookUrl === "string" ? settingsGuardados.webhookUrl : "",
     botUsername: botUsernameValido(botUsernameGuardado) && !LEGACY_BOT_USERNAMES.includes(botUsernameGuardado) ? botUsernameGuardado : DEFAULT_SETTINGS.botUsername,
   },
   solicitudes: Array.isArray(solicitudesGuardadas) ? solicitudesGuardadas.filter((item) => item && typeof item.id === "string") : [],
   view: location.hash === "#coordinacion" ? "coordinacion" : "portal",
   tab: "tutorias",
-  materiaId: MATERIAS[0].id,
+  materiaId: "",
   fecha: "",
   hora: "",
+  slotId: "",
+  mode: "request",
+  liveSubjects: [],
+  liveSlots: [],
+  availabilityLoading: false,
+  availabilityError: "",
+  catalogError: "",
+  availabilityRequestId: 0,
   filtro: "Todas",
   busqueda: "",
   resultados: null,
+  resultadosError: "",
   log: [],
 };
 
@@ -89,11 +94,6 @@ function todasLasTutorias() {
   return [...state.solicitudes, ...TUTORIAS];
 }
 
-function guardarSolicitud(tutoria) {
-  state.solicitudes = [tutoria, ...state.solicitudes];
-  localStorage.setItem(REQUESTS_KEY, JSON.stringify(state.solicitudes));
-}
-
 function cambiarVista(view, actualizarHash = true) {
   state.view = view;
   $$('[data-view]').forEach((section) => { section.hidden = section.dataset.view !== view; });
@@ -110,59 +110,125 @@ function cambiarVista(view, actualizarHash = true) {
 }
 
 function renderCatalogo() {
-  $("#catalogo").innerHTML = MATERIAS.map((materia) => {
-    const tutores = tutoresDeMateria(materia.id);
-    const seleccionada = state.materiaId === materia.id;
-    const listaTutores = tutores.length
-      ? escapeHTML(tutores.map((tutor) => tutor.nombre).join(", "))
+  if (state.catalogError) {
+    $("#catalogo").innerHTML = `<p class="empty-message">${escapeHTML(state.catalogError)}</p>`;
+    return;
+  }
+  if (!state.liveSubjects.length) {
+    $("#catalogo").innerHTML = '<p class="empty-message">Conectando con el catálogo de TutorBot…</p>';
+    return;
+  }
+  $("#catalogo").innerHTML = state.liveSubjects.map((materia) => {
+    const seleccionada = state.materiaId === materia.nombre;
+    const listaTutores = materia.tutores?.length
+      ? escapeHTML(materia.tutores.join(", "))
       : '<span class="no-tutors">Sin tutores activos</span>';
     return `
-      <button class="subject-card${seleccionada ? " is-selected" : ""}" type="button" data-materia="${escapeHTML(materia.id)}" aria-pressed="${seleccionada}">
-        <span class="subject-code"><span>${escapeHTML(materia.id)} · ${escapeHTML(materia.area)}</span>${seleccionada ? '<span class="selected-label">Seleccionada</span>' : ""}</span>
+      <button class="subject-card${seleccionada ? " is-selected" : ""}" type="button" data-materia="${escapeHTML(materia.nombre)}" aria-pressed="${seleccionada}">
+        <span class="subject-code"><span>${escapeHTML(materia.area || "Tutoría")}</span>${seleccionada ? '<span class="selected-label">Seleccionada</span>' : ""}</span>
         <h3>${escapeHTML(materia.nombre)}</h3>
-        <p class="subject-description">${escapeHTML(materia.descripcion)}</p>
+        <p class="subject-description">Asesoría individual con tutores activos.</p>
         <p class="subject-tutors"><strong>Tutores asociados</strong>${listaTutores}</p>
       </button>`;
   }).join("");
 }
 
 function renderMaterias() {
-  $("#materia").innerHTML = MATERIAS.map((materia) => `<option value="${escapeHTML(materia.id)}"${materia.id === state.materiaId ? " selected" : ""}>${escapeHTML(materia.nombre)}</option>`).join("");
+  $("#materia").innerHTML = `<option value="">Selecciona una materia</option>${state.liveSubjects.map((materia) => `<option value="${escapeHTML(materia.nombre)}"${materia.nombre === state.materiaId ? " selected" : ""}>${escapeHTML(materia.nombre)}</option>`).join("")}`;
 }
 
-function franjasActuales() {
-  return state.fecha ? franjasLibres(state.materiaId, fechaLocal(state.fecha), todasLasTutorias()) : [];
+async function consultarCatalogo() {
+  state.catalogError = "";
+  renderCatalogo();
+  try {
+    const result = await llamarAPI({ action: "catalog" });
+    state.liveSubjects = Array.isArray(result.subjects) ? result.subjects : [];
+    if (!state.liveSubjects.length) state.catalogError = "No hay tutores activos con materias registradas en Google Sheets.";
+    if (!state.liveSubjects.some((subject) => subject.nombre === state.materiaId)) {
+      state.materiaId = state.liveSubjects[0]?.nombre ?? "";
+    }
+    renderMaterias();
+    renderCatalogo();
+    renderFranjas();
+    if (state.fecha && state.materiaId) await consultarFranjas();
+  } catch (error) {
+    state.catalogError = `${error.message} Comprueba la conexión del portal con n8n en Coordinación.`;
+    state.liveSubjects = [];
+    renderMaterias();
+    renderCatalogo();
+    renderFranjas();
+  }
+}
+
+async function consultarFranjas() {
+  const requestId = ++state.availabilityRequestId;
+  state.liveSlots = [];
+  state.slotId = "";
+  state.hora = "";
+  state.availabilityError = "";
+  if (!state.fecha || !state.materiaId) {
+    state.availabilityLoading = false;
+    renderFranjas();
+    return;
+  }
+  state.availabilityLoading = true;
+  renderFranjas();
+  try {
+    const result = await llamarAPI({
+      action: "availability",
+      materia: state.materiaId,
+      fecha: state.fecha,
+    });
+    if (requestId !== state.availabilityRequestId) return;
+    state.liveSlots = Array.isArray(result.slots) ? result.slots : [];
+  } catch (error) {
+    if (requestId !== state.availabilityRequestId) return;
+    state.availabilityError = error.message;
+  } finally {
+    if (requestId === state.availabilityRequestId) {
+      state.availabilityLoading = false;
+      renderFranjas();
+    }
+  }
 }
 
 function renderFranjas() {
   const contenedor = $("#franjas");
   if (!state.fecha) {
     contenedor.innerHTML = '<p class="empty-message">Selecciona una fecha para consultar los horarios.</p>';
+  } else if (state.availabilityLoading) {
+    contenedor.innerHTML = '<p class="empty-message">Consultando disponibilidad en Google Sheets…</p>';
+  } else if (state.availabilityError) {
+    contenedor.innerHTML = `<p class="empty-message">${escapeHTML(state.availabilityError)}</p>`;
   } else {
-    const franjas = franjasActuales();
-    if (state.hora && !franjas.some((franja) => franja.hora === state.hora)) state.hora = "";
+    const franjas = state.liveSlots;
+    if (state.slotId && !franjas.some((franja) => franja.slotId === state.slotId)) {
+      state.slotId = "";
+      state.hora = "";
+    }
     contenedor.innerHTML = franjas.length
-      ? franjas.map((franja) => `<button class="slot${state.hora === franja.hora ? " is-selected" : ""}" type="button" data-hora="${escapeHTML(franja.hora)}" title="Tutor sugerido: ${escapeHTML(tutorNombre(franja.tutorId))}" aria-pressed="${state.hora === franja.hora}">${escapeHTML(franja.hora)}</button>`).join("")
+      ? franjas.map((franja) => `<button class="slot${state.slotId === franja.slotId ? " is-selected" : ""}" type="button" data-slot-id="${escapeHTML(franja.slotId)}" aria-pressed="${state.slotId === franja.slotId}" title="Tutor: ${escapeHTML(franja.tutor)}">${escapeHTML(franja.hora)} · ${escapeHTML(franja.tutor)}</button>`).join("")
       : '<p class="empty-message">No hay franjas libres ese día. Prueba otra fecha.</p>';
   }
   renderResumen();
 }
 
 function renderResumen() {
-  const partes = [materiaNombre(state.materiaId)];
+  const partes = [state.materiaId || "Selecciona una materia"];
   if (state.fecha) partes.push(formatearFecha(state.fecha));
   if (state.hora) partes.push(state.hora);
   $("#resumen-solicitud").textContent = partes.join(" · ");
 }
 
 function seleccionarMateria(materiaId, irAFormulario = false) {
-  if (!MATERIAS.some((materia) => materia.id === materiaId)) return;
+  if (!state.liveSubjects.some((materia) => materia.nombre === materiaId)) return;
   state.materiaId = materiaId;
   state.hora = "";
+  state.slotId = "";
   $("#materia").value = materiaId;
   $("#error-horario").textContent = "";
   renderCatalogo();
-  renderFranjas();
+  consultarFranjas();
   if (irAFormulario) $("#solicitar").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -188,7 +254,9 @@ function validarSolicitud() {
   if (datos.nombre.length < 2 || datos.nombre.length > 100) errores.nombre = "Ingresa tu nombre completo (mínimo 2 caracteres).";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.email) || datos.email.length > 255) errores.email = "Ingresa un correo válido.";
   if (!/^@?[A-Za-z0-9_]{5,32}$/.test(datos.telegram)) errores.telegram = "Usa de 5 a 32 letras, números o guion bajo.";
-  if (!state.fecha || !state.hora) errores.horario = "Selecciona una fecha y una franja horaria.";
+  if (!state.materiaId) errores.horario = "Selecciona una materia.";
+  if (!state.fecha) errores.horario = "Selecciona una fecha.";
+  if (state.mode === "confirm" && !state.slotId) errores.horario = "Selecciona una franja disponible para confirmar.";
   if (state.fecha && state.fecha < toISO(new Date())) errores.horario = "La fecha debe ser hoy o posterior.";
 
   Object.entries(errores).forEach(([campo, mensaje]) => {
@@ -199,97 +267,122 @@ function validarSolicitud() {
   return { valido: Object.keys(errores).length === 0, datos };
 }
 
+function actualizarModalidad() {
+  state.mode = $("#modo-reserva").value;
+  const esTelegram = state.mode === "telegram";
+  $("#datos-estudiante").hidden = esTelegram;
+  $("#ayuda-modalidad").textContent = state.mode === "confirm"
+    ? "La franja se verificará de nuevo antes de registrarse como asignada."
+    : state.mode === "request"
+      ? "Coordinación recibirá tu solicitud pendiente y se pondrá en contacto contigo."
+      : "Abriremos el bot de TutorBot para que continúes la conversación allí.";
+  $("#enviar-solicitud").textContent = esTelegram
+    ? "Abrir TutorBot en Telegram"
+    : state.mode === "confirm"
+      ? "Confirmar tutoría"
+      : "Enviar solicitud pendiente";
+  $("#resumen-solicitud").textContent = state.mode === "telegram"
+    ? "El bot te guiará paso a paso."
+    : [state.materiaId || "Selecciona una materia", state.fecha ? formatearFecha(state.fecha) : "", state.hora].filter(Boolean).join(" · ");
+}
+
 async function enviarSolicitud(event) {
   event.preventDefault();
+  if (state.mode === "telegram") {
+    window.location.assign(telegramUrl(state.settings.botUsername));
+    return;
+  }
   const { valido, datos } = validarSolicitud();
   if (!valido) return;
 
-  const franja = franjasActuales().find((item) => item.hora === state.hora);
-  if (!franja) {
-    state.hora = "";
-    $("#error-horario").textContent = "La franja acaba de ocuparse. Selecciona otra.";
-    renderFranjas();
+  const franja = state.liveSlots.find((item) => item.slotId === state.slotId);
+  if (state.mode === "confirm" && !franja) {
+    $("#error-horario").textContent = "La disponibilidad cambió. Consulta de nuevo y selecciona otra franja.";
+    await consultarFranjas();
     return;
   }
 
   const boton = $("#enviar-solicitud");
   const status = $("#estado-envio");
+  const modeAtSubmit = state.mode;
   boton.disabled = true;
   boton.textContent = "Enviando…";
   status.textContent = "Procesando la solicitud…";
 
-  const tutoria = {
-    id: `TUT-${Date.now().toString().slice(-5)}`,
-    estudiante: datos.nombre,
-    email: datos.email,
-    telegram: datos.telegram.startsWith("@") ? datos.telegram : `@${datos.telegram}`,
-    materiaId: state.materiaId,
-    fecha: state.fecha,
-    hora: state.hora,
-    tutorId: null,
-    estado: "Solicitada",
-    creada: toISO(new Date()),
-    minutosAsignacion: null,
-  };
   const payload = {
-    evento: "nueva_tutoria",
-    ...tutoria,
-    materia: materiaNombre(tutoria.materiaId),
-    tutorSugeridoId: franja.tutorId,
-    notas: datos.notas,
+    action: "book",
+    mode: modeAtSubmit,
+    studentName: datos.nombre,
+    email: datos.email,
+    telegram: datos.telegram,
+    materia: state.materiaId,
+    fecha: state.fecha,
+    slotId: franja?.slotId || "",
+    notes: datos.notas,
   };
 
   try {
-    if (state.settings.webhookUrl) {
-      const resultado = await enviarWebhook(state.settings.webhookUrl, payload);
-      if (!resultado.ok) {
-        status.className = "form-status is-error";
-        status.textContent = `No se envió la solicitud (${resultado.status || "sin respuesta"}). ${resultado.body}`;
-        return;
-      }
-    }
-
-    guardarSolicitud(tutoria);
+    const result = await llamarAPI(payload);
+    const tutoriaId = result.tutoria?.id_tutoria;
+    if (!tutoriaId) throw new Error("n8n confirmó la solicitud, pero no devolvió el ID de tutoría. Revisa la ejecución del workflow.");
     $("#form-solicitud").reset();
+    $("#modo-reserva").value = "request";
+    state.mode = "request";
     state.hora = "";
+    state.slotId = "";
     $("#solicitud-exitosa").hidden = false;
-    $("#solicitud-id").textContent = `ID ${tutoria.id}`;
-    $("#continuar-telegram").href = telegramUrl(state.settings.botUsername);
+    $("#solicitud-etiqueta").textContent = modeAtSubmit === "confirm" ? "Tutoría asignada" : "Solicitud registrada";
+    $("#solicitud-id").textContent = `ID ${tutoriaId}`;
+    $("#solicitud-mensaje").textContent = modeAtSubmit === "confirm"
+      ? "La franja quedó registrada como asignada en Google Sheets."
+      : "Tu solicitud quedó registrada como pendiente en Google Sheets.";
+    $("#continuar-telegram").href = telegramDeepLink(state.settings.botUsername, tutoriaId);
+    actualizarModalidad();
     status.className = "form-status is-success";
-    status.textContent = state.settings.webhookUrl
-      ? "Solicitud enviada a coordinación y guardada en este dispositivo."
-      : "Solicitud guardada en este dispositivo. Configura el webhook para enviarla a n8n.";
-    renderFranjas();
-    renderMetricas();
-    renderFiltros();
-    renderTablaTutorias();
-  } catch {
+    status.textContent = result.adminNotified === false
+      ? `Tutoría registrada como ${tutoriaId}, pero n8n no pudo avisar al chat administrativo. Contacta a coordinación.`
+      : `Tutoría registrada correctamente como ${tutoriaId}.`;
+    await consultarFranjas();
+  } catch (error) {
     status.className = "form-status is-error";
-    status.textContent = "No fue posible guardar la solicitud. Revisa el almacenamiento del navegador.";
+    status.textContent = error.message || "No fue posible registrar la tutoría.";
   } finally {
     boton.disabled = false;
-    boton.textContent = "Enviar solicitud";
+    actualizarModalidad();
   }
 }
 
-function consultarEstado(event) {
+async function consultarEstado(event) {
   event.preventDefault();
   const termino = $("#consulta").value.trim().toLowerCase().replace(/^@/, "");
+  state.resultadosError = "";
   if (!termino) {
     state.resultados = [];
-  } else {
-    state.resultados = todasLasTutorias().filter((tutoria) =>
-      tutoria.id.toLowerCase() === termino || tutoria.telegram.toLowerCase().replace(/^@/, "") === termino,
-    );
+    renderResultados();
+    return;
   }
-  renderResultados();
+  const boton = $("#form-consulta button");
+  boton.disabled = true;
+  boton.textContent = "Consultando…";
+  try {
+    const result = await llamarAPI({ action: "lookup", query: termino });
+    state.resultados = Array.isArray(result.tutorias) ? result.tutorias : [];
+  } catch (error) {
+    state.resultados = [];
+    state.resultadosError = error.message;
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Consultar";
+    renderResultados();
+  }
 }
 
-function prepararDeepLink(event) {
+async function prepararDeepLink(event) {
   event.preventDefault();
   const input = $("#deep-link-id");
   const status = $("#deep-link-status");
   const link = $("#deep-link-open");
+  const boton = $("#validar-deep-link");
   const id = input.value.trim();
 
   input.removeAttribute("aria-invalid");
@@ -303,35 +396,61 @@ function prepararDeepLink(event) {
     status.textContent = "Ingresa un ID existente de la hoja TUTORIAS.";
     return;
   }
-
-  try {
-    link.href = telegramDeepLink(state.settings.botUsername, id);
-    link.hidden = false;
-    status.classList.add("is-success");
-    status.textContent = `Enlace listo para ${id}. n8n verificará que la tutoría exista en TUTORIAS.`;
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
     input.setAttribute("aria-invalid", "true");
     status.classList.add("is-error");
     status.textContent = "El ID no es válido. Usa de 1 a 64 letras, números, guiones o guiones bajos.";
+    return;
+  }
+
+  boton.disabled = true;
+  boton.textContent = "Consultando…";
+  try {
+    const result = await llamarAPI({ action: "lookup", query: id });
+    const tutorias = Array.isArray(result.tutorias) ? result.tutorias : [];
+    const encontrada = tutorias.find((tutoria) => String(tutoria.id_tutoria || "").toLowerCase() === id.toLowerCase());
+    if (!encontrada) {
+      status.classList.add("is-error");
+      status.textContent = `No encontramos ${id} en la hoja TUTORIAS.`;
+      return;
+    }
+    link.href = telegramDeepLink(state.settings.botUsername, encontrada.id_tutoria);
+    link.hidden = false;
+    status.classList.add("is-success");
+    status.textContent = `Tutoría ${encontrada.id_tutoria} verificada. El bot abrirá su información.`;
+  } catch (error) {
+    status.classList.add("is-error");
+    status.textContent = error.message;
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Consultar y validar";
   }
 }
 
 function renderResultados() {
   const contenedor = $("#resultados-consulta");
+  if (state.resultadosError) {
+    contenedor.innerHTML = `<p class="field-error" role="alert">${escapeHTML(state.resultadosError)}</p>`;
+    return;
+  }
   if (state.resultados === null) {
     contenedor.innerHTML = "";
     return;
   }
   contenedor.innerHTML = state.resultados.length
-    ? state.resultados.map((tutoria) => `
+    ? state.resultados.map((tutoria) => {
+      const id = tutoria.id_tutoria || tutoria.id || "";
+      const materia = tutoria.materia || materiaNombre(tutoria.materiaId);
+      const tutor = tutoria.id_tutor || tutorNombre(tutoria.tutorId);
+      return `
       <article class="result-item">
         <div>
-          <p class="result-title">${escapeHTML(tutoria.id)} · ${escapeHTML(materiaNombre(tutoria.materiaId))}</p>
-          <p class="result-meta">${escapeHTML(tutoria.fecha)} ${escapeHTML(tutoria.hora)} · Tutor: ${escapeHTML(tutorNombre(tutoria.tutorId))}</p>
+          <p class="result-title">${escapeHTML(id)} · ${escapeHTML(materia)}</p>
+          <p class="result-meta">${escapeHTML(tutoria.fecha || "")} ${escapeHTML(tutoria.hora || "")} · Tutor: ${escapeHTML(tutor)}</p>
         </div>
-        ${badge(tutoria.estado)}
-      </article>`).join("")
+        ${badge(tutoria.estado || "Solicitada")}
+      </article>`;
+    }).join("")
     : '<p class="empty-message">No encontramos tutorías con ese dato.</p>';
 }
 
@@ -419,28 +538,22 @@ function actualizarVistaPrevia() {
 
 function guardarConfiguracion(event) {
   event.preventDefault();
-  const webhookUrl = $("#webhook-url").value.trim();
   const botUsername = normalizarBotUsername($("#bot-username").value);
   const status = $("#estado-config");
 
-  if (webhookUrl && !webhookUrlValida(webhookUrl)) {
-    status.className = "form-status is-error";
-    status.textContent = "Ingresa una URL de webhook HTTP o HTTPS válida.";
-    return;
-  }
   if (!botUsernameValido(botUsername)) {
     status.className = "form-status is-error";
     status.textContent = "Ingresa un usuario de Telegram válido, sin @ ni enlaces.";
     return;
   }
 
-  state.settings = { webhookUrl, botUsername };
+  state.settings = { botUsername };
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     $("#bot-username").value = botUsername;
     $("#header-telegram").href = telegramUrl(botUsername);
     status.className = "form-status is-success";
-    status.textContent = "Configuración guardada en este navegador.";
+    status.textContent = "Usuario de Telegram guardado en este navegador.";
     avisar("Configuración de TutorBot guardada.");
   } catch {
     status.className = "form-status is-error";
@@ -449,31 +562,28 @@ function guardarConfiguracion(event) {
 }
 
 async function probarWebhook() {
-  const url = $("#webhook-url").value.trim();
   const status = $("#estado-config");
-  if (!webhookUrlValida(url)) {
-    status.className = "form-status is-error";
-    status.textContent = "Ingresa una URL válida antes de enviar la prueba.";
-    return;
-  }
-
   const boton = $("#probar-webhook");
   boton.disabled = true;
-  boton.textContent = "Enviando…";
+  boton.textContent = "Comprobando…";
   status.className = "form-status";
-  status.textContent = "Enviando evento de prueba a n8n…";
-  const resultado = await enviarWebhook(url, {
-    evento: "prueba",
-    origen: "TutorBot Coordinación",
-    enviado: new Date().toISOString(),
-  });
-  state.log.unshift({ at: new Date().toLocaleTimeString("es-CO"), ...resultado });
-  state.log = state.log.slice(0, 10);
-  renderLog();
-  status.className = `form-status ${resultado.ok ? "is-success" : "is-error"}`;
-  status.textContent = resultado.ok ? `n8n respondió correctamente (HTTP ${resultado.status}).` : `Falló el envío: ${resultado.body}`;
-  boton.disabled = false;
-  boton.textContent = "Enviar prueba en vivo";
+  status.textContent = "Consultando el workflow de TutorBot…";
+  try {
+    const resultado = await llamarAPI({ action: "catalog" });
+    const mensaje = `Conexión activa · ${resultado.subjects?.length ?? 0} materias disponibles.`;
+    state.log.unshift({ at: new Date().toLocaleTimeString("es-CO"), ok: true, status: 200, body: mensaje });
+    status.className = "form-status is-success";
+    status.textContent = mensaje;
+  } catch (error) {
+    state.log.unshift({ at: new Date().toLocaleTimeString("es-CO"), ok: false, status: 0, body: error.message });
+    status.className = "form-status is-error";
+    status.textContent = `Falló la conexión: ${error.message}`;
+  } finally {
+    state.log = state.log.slice(0, 10);
+    renderLog();
+    boton.disabled = false;
+    boton.textContent = "Comprobar conexión";
+  }
 }
 
 function renderLog() {
@@ -494,17 +604,18 @@ function registrarEventos() {
   $("#materia").addEventListener("change", (event) => seleccionarMateria(event.target.value));
   $("#fecha").addEventListener("change", (event) => {
     state.fecha = event.target.value;
-    state.hora = "";
     $("#error-horario").textContent = "";
-    renderFranjas();
+    consultarFranjas();
   });
   $("#franjas").addEventListener("click", (event) => {
-    const boton = event.target.closest("[data-hora]");
+    const boton = event.target.closest("[data-slot-id]");
     if (!boton) return;
-    state.hora = boton.dataset.hora;
+    state.slotId = boton.dataset.slotId;
+    state.hora = state.liveSlots.find((slot) => slot.slotId === state.slotId)?.hora || "";
     $("#error-horario").textContent = "";
     renderFranjas();
   });
+  $("#modo-reserva").addEventListener("change", actualizarModalidad);
   $("#form-solicitud").addEventListener("submit", enviarSolicitud);
   $("#form-consulta").addEventListener("submit", consultarEstado);
   $("#form-deep-link").addEventListener("submit", prepararDeepLink);
@@ -548,7 +659,6 @@ function registrarEventos() {
 
 function iniciar() {
   $("#fecha").min = toISO(new Date());
-  $("#webhook-url").value = state.settings.webhookUrl;
   $("#bot-username").value = state.settings.botUsername;
   $("#header-telegram").href = telegramUrl(state.settings.botUsername);
   renderMaterias();
@@ -561,9 +671,11 @@ function iniciar() {
   renderTutores();
   renderLog();
   actualizarVistaPrevia();
+  actualizarModalidad();
   registrarEventos();
   cambiarVista(state.view, false);
   cambiarTab(state.tab);
+  consultarCatalogo();
 }
 
 iniciar();
